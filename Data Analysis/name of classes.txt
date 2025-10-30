@@ -11,7 +11,7 @@
 10 . Class :  No passing for vehicles over 3.5 metric tons
 11 . Class :  Right-of-way at the next intersection
 12 . Class :  Priority road
-13 . Class :  Yield(اولويه)
+13 . Class :  Yield
 14 . Class :  Stop
 15 . Class :  No vehicles
 16 . Class :  Vehicles over 3.5 metric tons prohibited

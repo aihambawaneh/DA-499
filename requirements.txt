@@ -6,3 +6,4 @@ tensorflow==2.16.1
 tensorflow-estimator==2.15.0
 tensorflow-intel==2.16.1
 tensorflow-io-gcs-filesystem==0.31.0
+numpy ==1.26.4

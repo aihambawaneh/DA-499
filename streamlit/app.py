@@ -16,8 +16,8 @@ st.set_page_config(page_title="تصنيف إشارات المرور", page_icon=
 
 # ---------------- مسارات ----------------
 APP_DIR = Path(__file__).resolve().parent # file the code
-MODEL_PATH = APP_DIR / "traffic.keras"
-INPUT_SIZE = 30
+MODEL_PATH = APP_DIR / "traffic35.keras"
+INPUT_SIZE = 35
 
 # ====== Labels (EN + AR) ======
 LABELS_EN = [
@@ -59,8 +59,8 @@ LABELS_AR = [
 ]
 
 # ---------------- دوال مساعدة ----------------
-def build_backbone_30x30x3(): # fun for preprocess the image
-    inp = Input(shape=(30, 30, 3))
+def build_backbone_35x35x3(): # fun for preprocess the image
+    inp = Input(shape=(35, 35, 3))
     x = layers.Conv2D(32, 3, activation='relu', padding='same')(inp); x = layers.MaxPooling2D(2)(x)
     x = layers.Conv2D(64, 3, activation='relu', padding='same')(x);   x = layers.MaxPooling2D(2)(x)
     x = layers.Conv2D(128,3, activation='relu', padding='same')(x);   x = layers.MaxPooling2D(2)(x)
@@ -76,7 +76,7 @@ def load_full_or_wrap_head(model_path: Path):# upload in database
     in_shape = getattr(m, "input_shape", None) #read the  model and know the input shape
     if in_shape and isinstance(in_shape, tuple) and len(in_shape) == 4 and in_shape[-1] in (1, 3): #4D is TRUE
         return m, INPUT_SIZE
-    inp, feat512 = build_backbone_30x30x3() # becouse convirt the shape if inage to 4D
+    inp, feat512 = build_backbone_35x35x3() # becouse convirt the shape if inage to 4D
     out = m(feat512) # fun model 
     return Model(inp, out, name="wrapped_head_30x30x3"), INPUT_SIZE
 

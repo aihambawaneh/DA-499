@@ -3,64 +3,62 @@ from pathlib import Path
 from io import BytesIO
 import base64
 import hashlib
-import uuid  #
+import uuid
+from datetime import datetime
+
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 import streamlit as st
 from tensorflow.keras.models import load_model
 from tensorflow.keras import layers, Model, Input
-
 from gtts import gTTS
 import streamlit.components.v1 as components
 
+# ---------------- Firebase ----------------
+import firebase_admin
+from firebase_admin import credentials, firestore
+
+
+# تهيئة Firebase مرة واحدة
+if not firebase_admin._apps:
+    cred = credentials.Certificate("serviceAccountKey.json")  # تأكد أن الملف موجود جنب app.py
+    firebase_admin.initialize_app(cred)
+
+db = firestore.client()
+
 # ---------------- إعداد الصفحة ----------------
 st.set_page_config(page_title="تصنيف إشارات المرور", page_icon="🚦", layout="wide")
-import streamlit as st
 
 # حالة السايدبار
 if "sidebar_open" not in st.session_state:
     st.session_state["sidebar_open"] = True  # مفتوحة افتراضياً
 
-# زر التحكم (في أعلى الصفحة مثلاً)
 top_col1, top_col2 = st.columns([1, 9])
-
 
 # ---------------- خلفية الصفحة ----------------
 st.markdown("""
 <style>
-/* خلفيّة التطبيق */
 [data-testid="stAppViewContainer"] {
     background: linear-gradient(135deg, #1f2b5f 0%, #0f172a 45%, #0d1424 100%) !important;
 }
-
-/* الشريط الجانبي */
 [data-testid="stSidebar"] {
     background: linear-gradient(135deg, #3a3f47 0%, #1d242b 40%, #2c2f38 100%);
 }
-
-/* أيقونة دوّار متحركة (تحميل) */
 .round-loader {
     font-size: 32px;
     margin-bottom: 6px;
     display: inline-block;
     animation: spin-loader 1s linear infinite;
 }
-
 @keyframes spin-loader {
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
 }
-
-</style>
-""", unsafe_allow_html=True)
-st.markdown("""
-<style>
 [data-testid="stHeader"] {
     background: transparent !important;
 }
 </style>
 """, unsafe_allow_html=True)
-
 
 # ======================= USERS & SESSION =======================
 VALID_USERS = {
@@ -68,7 +66,6 @@ VALID_USERS = {
     "user": {"email": "user@example.com", "password": "0000"},
 }
 
-# تهيئة users في الـ session مع تنظيف أي شكل قديم (strings)
 if (
     "users" not in st.session_state
     or not isinstance(st.session_state["users"], dict)
@@ -76,11 +73,9 @@ if (
 ):
     st.session_state["users"] = VALID_USERS.copy()
 
-# حالة الدخول
 if "logged_in" not in st.session_state:
     st.session_state["logged_in"] = False
 
-# وضعية التسجيل
 if "register_mode" not in st.session_state:
     st.session_state["register_mode"] = False
 
@@ -125,7 +120,6 @@ def login_page():
             if login_btn:
                 users = st.session_state["users"]
 
-                # البحث إمّا باليوزر نيم أو بالإيميل (مع التأكد أن القيمة dict)
                 found_user = None
                 for uname, data in users.items():
                     if not isinstance(data, dict):
@@ -186,7 +180,6 @@ def register_page():
             if create_btn:
                 users = st.session_state["users"]
 
-                # التحقق من الحقول
                 if not new_username or not new_email or not new_pass or not confirm_pass:
                     st.error("All fields are required.")
 
@@ -212,11 +205,20 @@ def register_page():
                     st.error("Email already registered.")
 
                 else:
-                    # حفظ المستخدم الجديد
                     st.session_state["users"][new_username] = {
                         "email": new_email,
                         "password": new_pass,
                     }
+
+                    # حفظ المستخدم في Collection "users" في Firestore
+                    try:
+                        db.collection("users").document(new_username).set({
+                            "email": new_email,
+                            "password": new_pass,  # غير آمن في الحقيقة، لكنه حسب هيكلتك الحالية
+                            "created_at": datetime.utcnow().isoformat()
+                        })
+                    except Exception as e:
+                        st.warning(f"لم يتم حفظ المستخدم في Firestore: {e}")
 
                     st.success("Account created successfully. Please log in.")
                     st.session_state["register_mode"] = False
@@ -236,115 +238,49 @@ if not st.session_state["logged_in"]:
     login_page()
     st.stop()
 
-
-
-# ---------------- مسارات ----------------
-APP_DIR = Path(__file__).resolve().parent  # file the code
+# ---------------- مسارات النموذج ----------------
+APP_DIR = Path(__file__).resolve().parent
 MODEL_PATH = APP_DIR / "traffic35_1.keras"
 INPUT_SIZE = 35
 
 # ====== Labels (EN + AR) ======
 LABELS_EN = [
-    "Speed limit (20km/h)",
-    "Speed limit (30km/h)",
-    "Speed limit (50km/h)",
-    "Speed limit (60km/h)",
-    "Speed limit (70km/h)",
-    "Speed limit (80km/h)",
-    "End of speed limit (80km/h)",
-    "Speed limit (100km/h)",
-    "Speed limit (120km/h)",
-    "No passing",
-    "No passing for vehicles over 3.5 metric tons",
-    "Right-of-way at the next intersection",
-    "Priority road",
-    "Yield",
-    "Stop",
-    "No vehicles",
-    "Vehicles over 3.5 metric tons prohibited",
-    "No entry",
-    "General caution",
-    "Dangerous curve to the left",
-    "Dangerous curve to the right",
-    "Double curve",
-    "Bumpy road",
-    "Slippery road",
-    "Road narrows on the right",
-    "Road work",
-    "Traffic signals",
-    "Pedestrians",
-    "Children crossing",
-    "Bicycles crossing",
-    "Beware of ice/snow",
-    "Wild animals crossing",
-    "End of all speed and passing limits",
-    "Turn right ahead",
-    "Turn left ahead",
-    "Ahead only",
-    "Go straight or right",
-    "Go straight or left",
-    "Keep right",
-    "Keep left",
-    "Roundabout mandatory",
-    "End of no passing",
-    "End of no passing by vehicles over 3.5 metric",
-    "Walk",
-    "Don't stop",
+    "Speed limit (20km/h)", "Speed limit (30km/h)", "Speed limit (50km/h)",
+    "Speed limit (60km/h)", "Speed limit (70km/h)", "Speed limit (80km/h)",
+    "End of speed limit (80km/h)", "Speed limit (100km/h)", "Speed limit (120km/h)",
+    "No passing", "No passing for vehicles over 3.5 metric tons",
+    "Right-of-way at the next intersection", "Priority road", "Yield", "Stop",
+    "No vehicles", "Vehicles over 3.5 metric tons prohibited", "No entry",
+    "General caution", "Dangerous curve to the left", "Dangerous curve to the right",
+    "Double curve", "Bumpy road", "Slippery road", "Road narrows on the right",
+    "Road work", "Traffic signals", "Pedestrians", "Children crossing",
+    "Bicycles crossing", "Beware of ice/snow", "Wild animals crossing",
+    "End of all speed and passing limits", "Turn right ahead", "Turn left ahead",
+    "Ahead only", "Go straight or right", "Go straight or left", "Keep right",
+    "Keep left", "Roundabout mandatory", "End of no passing",
+    "End of no passing by vehicles over 3.5 metric", "Walk", "Don't stop",
     "Right or left",
 ]
 
 LABELS_AR = [
-    "السرعة القصوى (20 كم)",
-    "السرعة القصوى (30 كم)",
-    "السرعة القصوى (50 كم)",
-    "السرعة القصوى (60 كم)",
-    "السرعة القصوى (70 كم)",
-    "السرعة القصوى (80 كم)",
-    "نهاية حد السرعة (80 كم)",
-    "السرعة القصوى (100 كم)",
-    "السرعة القصوى (120 كم)",
-    "ممنوع التجاوز",
-    "ممنوع التجاوز للمركبات التي تزيد عن 3.5 طن",
-    "أولوية المرور عند التقاطع التالي",
-    "طريق ذو أولوية",
-    "إعطي أولوية",
-    "توقف",
-    "ممنوع مرور المركبات",
-    "ممنوع مرور المركبات التي تزيد عن 3.5 طن",
-    "ممنوع الدخول",
-    "تحذير عام",
-    "منعطف خطر إلى اليسار",
-    "منعطف خطر إلى اليمين",
-    "منعطفان متتاليان",
-    " مطب",
-    "طريق زلق",
-    "تضيق الطريق من اليمين",
-    "أعمال طريق",
-    "إشارة ضوئية أمامك",
-    "انتبه مشاة",
-    "منطقة عبور أطفال",
-    "عبور دراجات",
-    "احذر الجليد/الثلج",
-    "عبور حيوانات برية",
-    "نهاية جميع قيود السرعة والتجاوز",
-    "انعطف يمينًا ",
-    "انعطف يسارًا ",
-    "إلى الأمام فقط",
-    "سِر مستقيمًا أو يمينًا",
-    "سِر مستقيمًا أو يسارًا",
-    "اتجه يمينًا",
-    "اتجه يسارًا",
-    "دوّار إلزامي",
-    "نهاية منع التجاوز",
-    "نهاية منع التجاوز للمركبات فوق 3.5 طن",
-    "انتبه مشاة",
-    "ممنوع التوقف",
-    "يمين أو يسار",
+    "السرعة القصوى (20 كم)", "السرعة القصوى (30 كم)", "السرعة القصوى (50 كم)",
+    "السرعة القصوى (60 كم)", "السرعة القصوى (70 كم)", "السرعة القصوى (80 كم)",
+    "نهاية حد السرعة (80 كم)", "السرعة القصوى (100 كم)", "السرعة القصوى (120 كم)",
+    "ممنوع التجاوز", "ممنوع التجاوز للمركبات التي تزيد عن 3.5 طن",
+    "أولوية المرور عند التقاطع التالي", "طريق ذو أولوية", "إعطي أولوية", "توقف",
+    "ممنوع مرور المركبات", "ممنوع مرور المركبات التي تزيد عن 3.5 طن", "ممنوع الدخول",
+    "تحذير عام", "منعطف خطر إلى اليسار", "منعطف خطر إلى اليمين", "منعطفان متتاليان",
+    " مطب", "طريق زلق", "تضيق الطريق من اليمين", "أعمال طريق", "إشارة ضوئية أمامك",
+    "انتبه مشاة", "منطقة عبور أطفال", "عبور دراجات", "احذر الجليد/الثلج",
+    "عبور حيوانات برية", "نهاية جميع قيود السرعة والتجاوز", "انعطف يمينًا ",
+    "انعطف يسارًا ", "إلى الأمام فقط", "سِر مستقيمًا أو يمينًا", "سِر مستقيمًا أو يسارًا",
+    "اتجه يمينًا", "اتجه يسارًا", "دوّار إلزامي", "نهاية منع التجاوز",
+    "نهاية منع التجاوز للمركبات فوق 3.5 طن", "انتبه مشاة", "ممنوع التوقف", "يمين أو يسار",
 ]
 
 
-# ---------------- دوال مساعدة ----------------
-def build_backbone_35x35x3():  # fun for preprocess the image
+# ---------------- دوال مساعدة للنموذج ----------------
+def build_backbone_35x35x3():
     inp = Input(shape=(35, 35, 3))
     x = layers.Conv2D(32, 3, activation="relu", padding="same")(inp)
     x = layers.MaxPooling2D(2)(x)
@@ -360,28 +296,26 @@ def build_backbone_35x35x3():  # fun for preprocess the image
 
 
 @st.cache_resource(show_spinner=False)
-def load_full_or_wrap_head(model_path: Path):  # upload in database
+def load_full_or_wrap_head(model_path: Path):
     if not model_path.exists():
         raise FileNotFoundError(f"The model not found {model_path}")
     m = load_model(model_path)
-    in_shape = getattr(
-        m, "input_shape", None
-    )  # read the  model and know the input shape
+    in_shape = getattr(m, "input_shape", None)
     if (
         in_shape
         and isinstance(in_shape, tuple)
         and len(in_shape) == 4
         and in_shape[-1] in (1, 3)
-    ):  # 4D is TRUE
+    ):
         return m, INPUT_SIZE
-    inp, feat512 = build_backbone_35x35x3()  # becouse convirt the shape if inage to 4D
-    out = m(feat512)  # fun model
+    inp, feat512 = build_backbone_35x35x3()
+    out = m(feat512)
     return Model(inp, out, name="wrapped_head_30x30x3"), INPUT_SIZE
 
 
 def load_image_from_bytes(b: bytes) -> Image.Image:
     if not b:
-        raise ValueError(" The file is empty")
+        raise ValueError("The file is empty")
     return Image.open(BytesIO(b)).convert("RGB")
 
 
@@ -398,12 +332,11 @@ def is_binary_output(pred: np.ndarray) -> bool:
 def tts_bytes(text: str, lang: str = "en", slow: bool = False) -> bytes:
     buf = BytesIO()
     gTTS(text=text, lang=lang, slow=slow).write_to_fp(buf)
-    buf.seek(0)  # back to index 0
+    buf.seek(0)
     return buf.read()
 
 
 def play_autoplay(mp3_bytes: bytes, token: str):
-    """تشغيل تلقائي مع JS ومحاولات متعددة + حدث تفاعل احتياطي."""
     b64 = base64.b64encode(mp3_bytes).decode()
     html = f"""
     <audio id="tts-{token}" autoplay playsinline>
@@ -421,13 +354,13 @@ def play_autoplay(mp3_bytes: bytes, token: str):
       }})();
     </script>
     """
-    components.html(html, height=0)  # عشان ما يبين ال html
+    components.html(html, height=0)
 
 
 # ---------------- الشريط الجانبي ----------------
 st.sidebar.header("Settings")
 threshold = st.sidebar.slider("Threshold", 0.0, 1.0, 0.5, 0.01)
-tts_lang = st.sidebar.selectbox("Spoken language", ["ar", "en"], index=0)  # النطق فقط
+tts_lang = st.sidebar.selectbox("Spoken language", ["ar", "en"], index=0)
 tts_slow = st.sidebar.toggle("Slow speed ", value=False)
 auto_speak = st.sidebar.checkbox("Auto speech", value=True)
 
@@ -443,12 +376,10 @@ try:
     model, size = load_full_or_wrap_head(MODEL_PATH)
     st.sidebar.success("The model has been loaded")
 except Exception as e:
-    st.sidebar.error(f"Model loading failed{e}")
+    st.sidebar.error(f"Model loading failed {e}")
     st.stop()
 
 # ---------------- الواجهة ----------------
-
-# CSS بسيط يساعد أن الأعمدة تكون بنفس مستوى البداية
 st.markdown("""
 <style>
 .equal-row > div {
@@ -460,7 +391,6 @@ st.markdown("""
 
 st.title("Traffic Sign 🚦")
 
-# إخفاء اسم الملف من تحت الـ uploader
 st.markdown("""
 <style>
 [data-testid="stFileUploader"] [data-testid="stUploadedFile"] {
@@ -472,7 +402,6 @@ st.markdown("""
 file_bytes = None
 file_hash = None
 
-# نلف الأعمدة داخل div عليه الكلاس equal-row
 st.markdown('<div class="equal-row">', unsafe_allow_html=True)
 left, right = st.columns([1, 1], gap="large")
 
@@ -502,16 +431,15 @@ with left:
         except Exception as e:
             st.error(f"Unable to read the image: {e}")
 
-# -------- العمود الأيمن: النتيجة --------
+# -------- العمود الأيمن: النتيجة + الحفظ في Firestore --------
 with right:
     st.markdown("<h2 style='margin-top:0;'>Result</h2>", unsafe_allow_html=True)
 
     if not file_bytes:
         st.info("Upload an image to display the prediction")
-        st.markdown("</div>", unsafe_allow_html=True)  # إغلاق equal-row
+        st.markdown("</div>", unsafe_allow_html=True)
         st.stop()
 
-    # تتبع تغيّر الملف عبر بصمته
     changed = st.session_state.get("last_file_hash") != file_hash
     if changed:
         st.session_state["last_file_hash"] = file_hash
@@ -522,7 +450,6 @@ with right:
         with st.spinner("Predicting…"):
             preds = model.predict(x, verbose=0)
 
-        # تحديد الفهرس
         if is_binary_output(preds):
             p = float(np.ravel(preds)[0])
             idx = 1 if p >= threshold else 0
@@ -530,7 +457,6 @@ with right:
             probs = np.squeeze(preds, axis=0)
             idx = int(np.argmax(probs))
 
-        # عرض النتيجة باللغتين دائمًا
         class_en = LABELS_EN[idx] if idx < len(LABELS_EN) else f"class_{idx}"
         class_ar = LABELS_AR[idx] if idx < len(LABELS_AR) else f"فئة_{idx}"
 
@@ -540,7 +466,33 @@ with right:
             f"**English:** {class_en}"
         )
 
-        # النطق
+        # -------- الحفظ في المجموعات التي عندك --------
+        try:
+            username = st.session_state.get("username", "unknown")
+            users_dict = st.session_state.get("users", {})
+            user_email = ""
+            if isinstance(users_dict, dict) and isinstance(users_dict.get(username), dict):
+                user_email = users_dict[username].get("email", "")
+
+            # 1) known Image / image classify
+            db.collection("known Image").add({
+                 "class": class_en,        # أو class_ar لو بدك العربي
+                 "image path": file.name,  # اسم الصورة
+                 "timestamp": datetime.utcnow().isoformat()
+            })
+
+            # 2) path_image / image
+            db.collection("path_image").add({
+                 "date added": datetime.utcnow().isoformat(),
+                 "image name": file.name,
+                 "path of image": file.name,   # لو عندك مسار حقيقي حطه هنا
+                 "user email": user_email,
+            })
+
+        except Exception as e:
+            st.warning(f"لم يتم الحفظ في Firestore: {e}")
+        # ---------------------------------------------
+
         speak_text = class_ar if tts_lang == "ar" else class_en
 
         if auto_speak and changed:
@@ -560,7 +512,6 @@ with right:
     except UnidentifiedImageError:
         st.error("The file is not a supported image.")
     except Exception as e:
-        st.error(f"An error occurred during prediction:{e}")
+        st.error(f"An error occurred during prediction: {e}")
 
-# إغلاق div الخاص بالـ equal-row
 st.markdown("</div>", unsafe_allow_html=True)

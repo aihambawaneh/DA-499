@@ -18,24 +18,23 @@ import streamlit.components.v1 as components
 import firebase_admin
 from firebase_admin import credentials, firestore
 
-
-# تهيئة Firebase مرة واحدة
+# Initialize Firebase once
 if not firebase_admin._apps:
-    cred = credentials.Certificate("serviceAccountKey.json")  # تأكد أن الملف موجود جنب app.py
+    cred = credentials.Certificate("serviceAccountKey.json")  # Make sure this file is next to app.py
     firebase_admin.initialize_app(cred)
 
 db = firestore.client()
 
-# ---------------- إعداد الصفحة ----------------
-st.set_page_config(page_title="تصنيف إشارات المرور", page_icon="🚦", layout="wide")
+# ---------------- Page config ----------------
+st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
 
-# حالة السايدبار
+# Sidebar state
 if "sidebar_open" not in st.session_state:
-    st.session_state["sidebar_open"] = True  # مفتوحة افتراضياً
+    st.session_state["sidebar_open"] = True  # Open by default
 
 top_col1, top_col2 = st.columns([1, 9])
 
-# ---------------- خلفية الصفحة ----------------
+# ---------------- App background style ----------------
 st.markdown("""
 <style>
 [data-testid="stAppViewContainer"] {
@@ -66,12 +65,30 @@ VALID_USERS = {
     "user": {"email": "user@example.com", "password": "0000"},
 }
 
+@st.cache_data(show_spinner=False)
+def load_users_from_db():
+    """Load users from Firestore and merge with VALID_USERS."""
+    users = VALID_USERS.copy()
+    try:
+        docs = db.collection("users").stream()
+        for doc in docs:
+            data = doc.to_dict() or {}
+            users[doc.id] = {
+                "email": data.get("email", ""),
+                "password": data.get("password", ""),
+            }
+    except Exception as e:
+        # If Firestore read fails, keep only VALID_USERS
+        print("Error loading users from Firestore:", e)
+    return users
+
 if (
     "users" not in st.session_state
     or not isinstance(st.session_state["users"], dict)
     or any(not isinstance(v, dict) for v in st.session_state["users"].values())
 ):
-    st.session_state["users"] = VALID_USERS.copy()
+    # Load users from Firestore + default VALID_USERS
+    st.session_state["users"] = load_users_from_db()
 
 if "logged_in" not in st.session_state:
     st.session_state["logged_in"] = False
@@ -129,9 +146,26 @@ def login_page():
                         break
 
                 if found_user and users[found_user]["password"] == password:
+                    # Save login state in session_state
                     st.session_state["logged_in"] = True
                     st.session_state["username"] = found_user
                     st.session_state["register_mode"] = False
+
+                    # Get email of logged in user
+                    email = ""
+                    if isinstance(users.get(found_user), dict):
+                        email = users[found_user].get("email", "")
+
+                    # Save login record in "logins" collection
+                    try:
+                        db.collection("logins").add({
+                            "username": found_user,
+                            "email": email,
+                            "login_time": datetime.utcnow().isoformat()
+                        })
+                    except Exception as e:
+                        st.warning(f"لم يتم حفظ سجل الدخول: {e}")
+
                     st.rerun()
                 else:
                     st.error("Invalid email/username or password")
@@ -210,11 +244,11 @@ def register_page():
                         "password": new_pass,
                     }
 
-                    # حفظ المستخدم في Collection "users" في Firestore
+                    # Save user in "users" collection in Firestore
                     try:
                         db.collection("users").document(new_username).set({
                             "email": new_email,
-                            "password": new_pass,  # غير آمن في الحقيقة، لكنه حسب هيكلتك الحالية
+                            "password": new_pass,  # Storing plain passwords is insecure in real apps
                             "created_at": datetime.utcnow().isoformat()
                         })
                     except Exception as e:
@@ -229,6 +263,63 @@ def register_page():
                 st.rerun()
 
 
+# ======================= ADMIN PAGE =======================
+@st.cache_data(ttl=10)
+def fetch_users_from_firestore():
+    users_docs = db.collection("users").stream()
+    rows = []
+    for doc in users_docs:
+        data = doc.to_dict() or {}
+        rows.append({
+            "username": doc.id,
+            "email": data.get("email", ""),
+            "password": data.get("password", ""),
+            "created_at": data.get("created_at", ""),
+        })
+    return rows
+
+
+@st.cache_data(ttl=10)
+def fetch_logins_from_firestore():
+    logs_docs = db.collection("logins").stream()
+    rows = []
+    for doc in logs_docs:
+        data = doc.to_dict() or {}
+        rows.append({
+            "username": data.get("username", ""),
+            "email": data.get("email", ""),
+            "login_time": data.get("login_time", ""),
+        })
+    return rows
+
+
+# ======================= ADMIN PAGE =======================
+def admin_page():
+    st.title("Admin page")
+
+    # Users collection
+    st.subheader("Collection: users:")
+    try:
+        users_rows = fetch_users_from_firestore()
+        if users_rows:
+            st.table(users_rows)
+        else:
+            st.info("لا يوجد مستخدمون محفوظون في Firestore.")
+    except Exception as e:
+        st.error(f"خطأ أثناء قراءة المستخدمين: {e}")
+
+    # Login records
+    st.subheader("Collection: logins:")
+    try:
+        login_rows = fetch_logins_from_firestore()
+        if login_rows:
+            st.table(login_rows)
+        else:
+            st.info("لا يوجد سجلات دخول حتى الآن.")
+    except Exception as e:
+        st.error(f"خطأ أثناء قراءة سجلات الدخول: {e}")
+
+
 # ======================= PAGE CONTROL =======================
 if st.session_state["register_mode"] and not st.session_state["logged_in"]:
     register_page()
@@ -238,7 +329,22 @@ if not st.session_state["logged_in"]:
     login_page()
     st.stop()
 
-# ---------------- مسارات النموذج ----------------
+# Check if current user is admin
+current_user = st.session_state.get("username")
+is_admin = current_user == "admin"
+
+# Page selection from sidebar
+if is_admin:
+    page = st.sidebar.radio("Page", ["Classifying", "Admin page"], index=0)
+else:
+    page = "Classifying"
+
+# Admin page only for admin
+if page == "Admin page" and is_admin:
+    admin_page()
+    st.stop()
+
+# ---------------- Model paths ----------------
 APP_DIR = Path(__file__).resolve().parent
 MODEL_PATH = APP_DIR / "traffic35_1.keras"
 INPUT_SIZE = 35
@@ -279,7 +385,7 @@ LABELS_AR = [
 ]
 
 
-# ---------------- دوال مساعدة للنموذج ----------------
+# ---------------- Model helper functions ----------------
 def build_backbone_35x35x3():
     inp = Input(shape=(35, 35, 3))
     x = layers.Conv2D(32, 3, activation="relu", padding="same")(inp)
@@ -357,7 +463,7 @@ def play_autoplay(mp3_bytes: bytes, token: str):
     components.html(html, height=0)
 
 
-# ---------------- الشريط الجانبي ----------------
+# ---------------- Sidebar ----------------
 st.sidebar.header("Settings")
 threshold = st.sidebar.slider("Threshold", 0.0, 1.0, 0.5, 0.01)
 tts_lang = st.sidebar.selectbox("Spoken language", ["ar", "en"], index=0)
@@ -371,7 +477,7 @@ if st.sidebar.button("Log out"):
     st.session_state["username"] = None
     st.rerun()
 
-# تحميل النموذج
+# Load model
 try:
     model, size = load_full_or_wrap_head(MODEL_PATH)
     st.sidebar.success("The model has been loaded")
@@ -379,7 +485,7 @@ except Exception as e:
     st.sidebar.error(f"Model loading failed {e}")
     st.stop()
 
-# ---------------- الواجهة ----------------
+# ---------------- Main UI ----------------
 st.markdown("""
 <style>
 .equal-row > div {
@@ -405,7 +511,7 @@ file_hash = None
 st.markdown('<div class="equal-row">', unsafe_allow_html=True)
 left, right = st.columns([1, 1], gap="large")
 
-# -------- العمود الأيسر: الصورة --------
+# -------- Left column: Image --------
 with left:
     st.markdown("<h2 style='margin-top:0;'>The image</h2>", unsafe_allow_html=True)
 
@@ -431,7 +537,7 @@ with left:
         except Exception as e:
             st.error(f"Unable to read the image: {e}")
 
-# -------- العمود الأيمن: النتيجة + الحفظ في Firestore --------
+# -------- Right column: result + Firestore save --------
 with right:
     st.markdown("<h2 style='margin-top:0;'>Result</h2>", unsafe_allow_html=True)
 
@@ -466,7 +572,7 @@ with right:
             f"**English:** {class_en}"
         )
 
-        # -------- الحفظ في المجموعات التي عندك --------
+        # -------- Save in Firestore collections --------
         try:
             username = st.session_state.get("username", "unknown")
             users_dict = st.session_state.get("users", {})
@@ -474,19 +580,19 @@ with right:
             if isinstance(users_dict, dict) and isinstance(users_dict.get(username), dict):
                 user_email = users_dict[username].get("email", "")
 
-            # 1) known Image / image classify
+            # 1) known Image — each result in a new document
             db.collection("known Image").add({
-                 "class": class_en,        # أو class_ar لو بدك العربي
-                 "image path": file.name,  # اسم الصورة
-                 "timestamp": datetime.utcnow().isoformat()
+                "class": class_en,        # or class_ar if you prefer Arabic
+                "image path": file.name,
+                "timestamp": datetime.utcnow().isoformat()
             })
 
-            # 2) path_image / image
+            # 2) path_image — each image in a new document
             db.collection("path_image").add({
-                 "date added": datetime.utcnow().isoformat(),
-                 "image name": file.name,
-                 "path of image": file.name,   # لو عندك مسار حقيقي حطه هنا
-                 "user email": user_email,
+                "date added": datetime.utcnow().isoformat(),
+                "image name": file.name,
+                "path of image": file.name,   # Put the real path here if you have one
+                "user email": user_email,
             })
 
         except Exception as e:

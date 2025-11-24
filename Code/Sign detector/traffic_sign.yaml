@@ -1,0 +1,6 @@
+train: "/home/abood_nawasreh/Documents/DA-499/Data/Jordanian dataset/images/train"
+val: "/home/abood_nawasreh/Documents/DA-499/Data/Jordanian dataset/images/val"
+test: "/home/abood_nawasreh/Documents/DA-499/Data/Jordanian dataset/images/test"
+
+nc: 1
+names: ["Sign"]

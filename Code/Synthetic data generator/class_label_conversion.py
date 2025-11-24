@@ -1,10 +1,10 @@
 import os
 
 def A():
-    print("=" * 122)
+    print("=" * 136)
 A()
 
-def change_label_value(line):
+def change_label_value(line, last_line):
     line = line.split()
     if line[0] == "0":
         line[0] = "17"
@@ -20,7 +20,10 @@ def change_label_value(line):
         line[0] = "13"
     else:
         line[0] = "45"
-    return " ".join(line)
+    line = " ".join(line)
+    if not last_line:
+        line += "\n"
+    return line
 
 def convert_class_label(labels_path):
     for folder in ["train", "test", "val"]:
@@ -30,15 +33,16 @@ def convert_class_label(labels_path):
             with open(file_path, "r") as file:
                 content = file.readlines()
             for i,line in enumerate(content):
-                line = change_label_value(line)
+                line = change_label_value(line, line == content[-1])
                 content[i] = line
             with open(file_path, "w") as file:
                 file.writelines(content)
 
 labels_path = f"{os.path.dirname(
     os.path.dirname(
+    os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))
-    ))}/Data/Jordanian data/labels/"
+    )))}/Jordanian dataset/labels/"
 
 # convert_class_label(labels_path)
 

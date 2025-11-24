@@ -69,60 +69,44 @@ class SyntheticImageGenerator:
     #     synthetic_image[top_left_y:bottom_right_y, top_left_x:bottom_right_x] = cropped_image
     #     return synthetic_image
 
-    def paste(self, cropped_resized):
-        """Paste cropped image on full image with realistic smooth edges."""
-
+    def paste(self, sign_bgr):
         cls, x1, y1, x2, y2 = self.__full_bbox
         synth = self.__full_image.copy()
 
-        # ============================================================
-        # 1) APPLY REALISM TRANSFORMS *BEFORE* MASK CREATION
-        # ============================================================
+        roi = synth[y1:y2, x1:x2].astype(np.float32)
+        sign = sign_bgr.astype(np.float32)
 
-        # --- (A) Brightness & Contrast ---
-        alpha = np.random.uniform(0.85, 1.15)   # contrast
-        beta  = np.random.uniform(-25, 25)      # brightness
-        cropped_resized = cv2.convertScaleAbs(cropped_resized, alpha=alpha, beta=beta)
+        # ------------------------------------------------------------
+        # 1) PERFECT MASK: non-black pixels ONLY
+        # ------------------------------------------------------------
+        black = np.all(sign_bgr < 5, axis=2)     # True = background
+        hard_mask = (~black).astype(np.uint8) * 255
 
-        # --- (B) Gamma Correction ---
-        gamma = np.random.uniform(0.7, 1.5)
-        inv = 1.0 / gamma
-        table = np.array([(i / 255.0) ** inv * 255 for i in np.arange(256)]).astype("uint8")
-        cropped_resized = cv2.LUT(cropped_resized, table)
+        # Feather edges lightly (ONLY edges)
+        soft_mask = cv2.GaussianBlur(hard_mask, (13,13), 0)
 
-        # --- (C) Light Gaussian Noise ---
-        noise = np.random.normal(0, 3, cropped_resized.shape).astype(np.int16)
-        cropped_resized = np.clip(cropped_resized.astype(np.int16) + noise, 0, 255).astype(np.uint8)
+        # Ensure center is fully opaque
+        combined_mask = np.maximum(hard_mask, soft_mask)
 
-        # ============================================================
-        # 2) CREATE MASK *AFTER* ALL COLOR ADJUSTMENTS
-        # ============================================================
+        mask = combined_mask.astype(np.float32) / 255.0
+        mask_3 = np.dstack([mask, mask, mask])
 
-        roi = synth[y1:y2, x1:x2]
+        # ------------------------------------------------------------
+        # 2) Lighting match
+        # ------------------------------------------------------------
+        bg_mean = roi.mean()
+        sign_mean = sign.mean()
+        if sign_mean > 0:
+            sign *= (bg_mean / sign_mean)
 
-        # Mask: detect where object exists
-        gray_sign = cv2.cvtColor(cropped_resized, cv2.COLOR_BGR2GRAY)
-        mask = (gray_sign > 10).astype(np.uint8) * 255   # better realism
+        # ------------------------------------------------------------
+        # 3) Clean alpha composite
+        # ------------------------------------------------------------
+        blended = roi * (1 - mask_3) + sign * mask_3
 
-        # ============================================================
-        # 3) SMOOTH MASK EDGES
-        # ============================================================
-        mask = cv2.GaussianBlur(mask, (21, 21), 0)   # <--- Best smoothing
-
-        # Normalize
-        mask_f = mask.astype(np.float32) / 255.0
-        mask_3 = np.dstack([mask_f, mask_f, mask_f])
-
-        # For blending
-        cropped_f = cropped_resized.astype(np.float32)
-
-        # ============================================================
-        # 4) BLEND SIGN WITH BACKGROUND
-        # ============================================================
-        blended_roi = roi * (1 - mask_3) + cropped_f * mask_3
-
-        synth[y1:y2, x1:x2] = blended_roi.astype(np.uint8)
+        synth[y1:y2, x1:x2] = blended.astype(np.uint8)
         return synth
+
 
 
 def existing_images_counter(labels_path):
@@ -164,12 +148,13 @@ def generate(data_split, images_number):
             full_images_path = f"{os.path.dirname(
                 os.path.dirname(
                 os.path.dirname(
-                os.path.abspath(__file__))))}/Data/New synthetic data/images/{data_split}"
+                os.path.dirname(
+                os.path.abspath(__file__)))))}/Jordanian dataset/images/{data_split}"
             full_bbox_path = f"{os.path.dirname(
                 os.path.dirname(
                 os.path.dirname(
-                os.path.abspath(__file__))))}/Data/New synthetic data/labels/{data_split}"
-            
+                os.path.dirname(
+                os.path.abspath(__file__)))))}/Jordanian dataset/labels/{data_split}"
             full_images_list = os.listdir(full_images_path)
             full_bbox_list = os.listdir(full_bbox_path)
 
@@ -202,7 +187,7 @@ def generate(data_split, images_number):
 
 
 def A():
-    print("=" * 122)
+    print("=" * 136)
 
 
 A()

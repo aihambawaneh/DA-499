@@ -8,6 +8,7 @@ CLASSES = [i for i in range(0,46) if i not in [17, 22, 14, 43, 44, 13, 45]]
 
 TRIANGLE = [11, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 43]
 CIRCLE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 44, 45]
+ROTATED_TRIANGLE = [13]
 DIAMOND = [12]
 STOP = [14]
 
@@ -77,34 +78,67 @@ class SyntheticImageGenerator:
         sign = sign_bgr.astype(np.float32)
 
         # ------------------------------------------------------------
-        # 1) PERFECT MASK: non-black pixels ONLY
+        # 1) Mask generation (Unchanged)
         # ------------------------------------------------------------
-        black = np.all(sign_bgr < 5, axis=2)     # True = background
+        black = np.all(sign_bgr < 5, axis=2)
         hard_mask = (~black).astype(np.uint8) * 255
-
-        # Feather edges lightly (ONLY edges)
-        soft_mask = cv2.GaussianBlur(hard_mask, (13,13), 0)
-
-        # Ensure center is fully opaque
+        soft_mask = cv2.GaussianBlur(hard_mask, (13, 13), 0)
         combined_mask = np.maximum(hard_mask, soft_mask)
-
         mask = combined_mask.astype(np.float32) / 255.0
         mask_3 = np.dstack([mask, mask, mask])
 
         # ------------------------------------------------------------
-        # 2) Lighting match
+        # 2) IMPROVED Lighting & Atmospheric Match
         # ------------------------------------------------------------
-        bg_mean = roi.mean()
-        sign_mean = sign.mean()
-        if sign_mean > 0:
-            sign *= (bg_mean / sign_mean)
+        
+        # Calculate average BGR color of the background region
+        bg_avg_color = np.mean(roi, axis=(0, 1))
+        # Calculate overall brightness estimate from that color
+        bg_mean_brightness = np.mean(bg_avg_color)
+
+        # Calculate sign mean brightness (excluding black borders)
+        sign_pixels = sign[~black]
+        if sign_pixels.size > 0:
+            sign_mean_brightness = np.mean(sign_pixels)
+        else:
+            sign_mean_brightness = sign.mean()
+
+        # --- Stage A: Basic Brightness Adjustment (from previous fix) ---
+        if sign_mean_brightness > 0:
+            ratio = bg_mean_brightness / sign_mean_brightness
+            if ratio < 1:
+                ratio = np.sqrt(ratio)
+                ratio = max(ratio, 0.5) # Clamp minimum darkness
+            # Apply brightness scaling
+            sign = sign * ratio
+            sign = np.clip(sign, 0, 255)
+
+        # --- Stage B: Atmospheric Haze Blend (NEW FIX for pale scenes) ---
+        # Pale/hazy backgrounds wash out colors. We simulate this by blending
+        # the sign slightly towards the average color of the background.
+        
+        # Create a solid image filled with the average background color
+        solid_bg_color_img = np.ones_like(sign) * bg_avg_color
+
+        # Blend factor: How much haze to apply?
+        # 0.0 = Original vibrant sign
+        # 1.0 = Solid block of background color
+        # 0.15 to 0.25 is usually a good sweet spot for integration.
+        haze_factor = 0.20
+
+        # Perform weighted blending: (sign * 0.80) + (bg_color * 0.20)
+        # This desaturates the sign and lowers contrast to match the scene.
+        sign = cv2.addWeighted(sign, 1.0 - haze_factor, solid_bg_color_img, haze_factor, 0)
+
+        # Ensure valid range after blending
+        sign = np.clip(sign, 0, 255)
 
         # ------------------------------------------------------------
-        # 3) Clean alpha composite
+        # 3) Clean alpha composite (Unchanged)
         # ------------------------------------------------------------
         blended = roi * (1 - mask_3) + sign * mask_3
-
-        synth[y1:y2, x1:x2] = blended.astype(np.uint8)
+        synth[y1:y2, x1:x2] = np.clip(blended, 0, 255).astype(np.uint8)
+        
         return synth
 
 
@@ -125,23 +159,39 @@ def existing_images_counter(labels_path):
                 else:
                     VAL_IMAGES_PER_CLASS.loc[class_label] += 1
 
-def read_bbox(bbox_path):
+def read_bbox(bbox_path, returned_dtype="float", class_label=None):
     with open(bbox_path, "r") as file:
         if (len(file.readlines()) > 1) or (len(file.read().split()) > 5):
             return True
         file.seek(0)
-        bbox = tuple(map(float, file.read().split()))
-        print(f"{bbox= }")
-        A()
+        if returned_dtype == "float":
+            bbox = tuple(map(float, file.read().split()))
+            # print(f"{bbox= }")
+            # A()
+        else:
+            bbox = file.read()
+            bbox = bbox.split()
+            bbox[0] = str(class_label)
+            bbox = " ".join(bbox)
     return bbox
 
 def generate(data_split, images_number):
     """"""
+    image_save_path = f"{os.path.dirname(
+        os.path.dirname(
+        os.path.dirname(
+        os.path.dirname(
+        os.path.abspath(__file__)))))}/Synthetic images/images/{data_split}"
+    bbox_save_path = f"{os.path.dirname(
+        os.path.dirname(
+        os.path.dirname(
+        os.path.dirname(
+        os.path.abspath(__file__)))))}/Synthetic images/labels/{data_split}"
     for class_label in CLASSES:
         cropped_image_path = f"{os.path.dirname(
             os.path.dirname(
-                os.path.dirname(
-                    os.path.abspath(__file__))))}/Data/data whitout augmentation/Meta/{class_label}.png"
+            os.path.dirname(
+            os.path.abspath(__file__))))}/Data/data whitout augmentation/Meta/{class_label}.png"
         cropped_image = cv2.imread(cropped_image_path)
         cropped_image = cv2.cvtColor(cropped_image, cv2.COLOR_BGR2RGB)
         for i in range(images_number):
@@ -159,32 +209,32 @@ def generate(data_split, images_number):
             full_bbox_list = os.listdir(full_bbox_path)
 
             random_index = np.random.randint(0, len(full_images_list) - 1)
-            print(f"{full_images_list[random_index]= }")
-            A()
-            print(f"{full_bbox_list[random_index]= }")
-            A()
+            # print(f"{full_images_list[random_index]= }")
+            # A()
+            # print(f"{full_bbox_list[random_index]= }")
+            # A()
 
             full_image = cv2.imread(f"{full_images_path}/{full_images_list[random_index]}")
             full_bbox = read_bbox(f"{full_bbox_path}/{full_bbox_list[random_index]}")
-            if full_bbox == True:
+            if (full_bbox == True) or (class_label in ROTATED_TRIANGLE):
                 continue
-            elif (class_label in TRIANGLE) and  not (int(full_bbox[0]) in TRIANGLE):
+            elif (class_label in TRIANGLE) and not (int(full_bbox[0]) in TRIANGLE):
                 continue
-            elif (class_label in CIRCLE) and  not (int(full_bbox[0]) in CIRCLE):
+            elif (class_label in CIRCLE) and not (int(full_bbox[0]) in CIRCLE):
                 continue
             generator = SyntheticImageGenerator(full_image, full_bbox)
             cropped_image = generator.cropped_image_resize(cropped_image)
             new_image = generator.paste(cropped_image)
-            plt.imshow(new_image)
-            plt.show()
-            break
-        break
-
-
-
-
-
-
+            # plt.imshow(new_image)
+            # plt.show()
+            # break
+            new_image = cv2.cvtColor(new_image, cv2.COLOR_RGB2BGR)
+            cv2.imwrite(image_save_path + f"/synthatic_{class_label}_{i}.png", new_image)
+            with open(bbox_save_path + f"/synthatic_{class_label}_{i}.txt", "w") as file:
+                new_bbox = read_bbox(f"{full_bbox_path}/{full_bbox_list[random_index]}", "str", class_label)
+                print(new_bbox)
+                A()
+                file.writelines(new_bbox)
 
 def A():
     print("=" * 136)

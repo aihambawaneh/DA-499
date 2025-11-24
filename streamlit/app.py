@@ -328,7 +328,7 @@ def admin_page():
                     key="users_editor",
                 )
 
-                if st.button("💾 Save positions / deletions"):
+                if st.button("💾 Save changes"):
                     new_usernames = set(edited_df["username"].tolist())
                     deleted_usernames = original_usernames - new_usernames
 

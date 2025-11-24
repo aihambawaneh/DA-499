@@ -1,0 +1,6 @@
+train: "C:/Users/Abood_2004/Desktop/Yarmouk University/Year 4/Term 1/Graduation project/DA-499/Data/Jordanian dataset/images/train"
+val: "C:/Users/Abood_2004/Desktop/Yarmouk University/Year 4/Term 1/Graduation project/DA-499/Data/Jordanian dataset/images/val"
+test: "C:/Users/Abood_2004/Desktop/Yarmouk University/Year 4/Term 1/Graduation project/DA-499/Data/Jordanian dataset/images/test"
+
+nc: 1
+names: ["Sign"]

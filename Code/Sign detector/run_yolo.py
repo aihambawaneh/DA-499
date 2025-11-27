@@ -3,7 +3,7 @@ import cv2
 import os
 
 # Loading the YOLO model:
-model = YOLO("/home/abood_nawasreh/Documents/DA-499/Code/Sgin detector/runs/detect/train5/weights/best.pt")
+model = YOLO("/home/abood_nawasreh/Documents/DA-499/runs/detect/train2/weights/best.pt")
 
 # Load a test image:
 image_path = f"{os.path.dirname(os.path.abspath(__file__))}/test5.webp"

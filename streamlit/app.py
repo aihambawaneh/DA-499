@@ -14,19 +14,24 @@ from tensorflow.keras import layers, Model, Input
 from gtts import gTTS
 import streamlit.components.v1 as components
 import pandas as pd
+import mysql.connector  # MySQL
 
-# ---------------- Firebase ----------------
-import firebase_admin
-from firebase_admin import credentials, firestore
+# ======================= MySQL CONFIG =======================
+DB_CONFIG = {
+    "host": "localhost",
+    "user": "root",          # غيّرها لو عندك يوزر مختلف
+    "password": "",          # حط الباسورد لو فيه
+    "database": "vision maroor",
+}
 
-# Initialize Firebase once
-if not firebase_admin._apps:
-    cred = credentials.Certificate("serviceAccountKey.json")  # Make sure this file is next to app.py
-    firebase_admin.initialize_app(cred)
 
-db = firestore.client()
+@st.cache_resource(show_spinner=False)
+def get_db_connection():
+    conn = mysql.connector.connect(**DB_CONFIG)
+    return conn
 
-# ---------------- Page config ----------------
+
+# ======================= PAGE CONFIG =======================
 st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
 
 # Sidebar state
@@ -60,43 +65,142 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ======================= USERS & SESSION =======================
-VALID_USERS = {
-    "admin": {"email": "admin@example.com", "password": "1234", "position": "Admin"},
-    "user": {"email": "user@example.com", "password": "0000", "position": "User"},
-}
-
-
-@st.cache_data(show_spinner=False)
-def load_users_from_db():
-    """Load users from Firestore and merge with VALID_USERS."""
-    users = VALID_USERS.copy()
-    try:
-        docs = db.collection("users").stream()
-        for doc in docs:
-            data = doc.to_dict() or {}
-            users[doc.id] = {
-                "email": data.get("email", ""),
-                "password": data.get("password", ""),
-                "position": data.get("position", ""),
-            }
-    except Exception as e:
-        print("Error loading users from Firestore:", e)
-    return users
-
-
-if (
-    "users" not in st.session_state
-    or not isinstance(st.session_state["users"], dict)
-    or any(not isinstance(v, dict) for v in st.session_state["users"].values())
-):
-    st.session_state["users"] = load_users_from_db()
-
+# ======================= SESSION KEYS =======================
 if "logged_in" not in st.session_state:
     st.session_state["logged_in"] = False
 
 if "register_mode" not in st.session_state:
     st.session_state["register_mode"] = False
+
+if "user_id" not in st.session_state:
+    st.session_state["user_id"] = None
+
+if "email" not in st.session_state:
+    st.session_state["email"] = None
+
+if "position" not in st.session_state:
+    st.session_state["position"] = None
+
+if "name" not in st.session_state:
+    st.session_state["name"] = None
+
+
+# ======================= DB HELPERS =======================
+def get_user_by_email(email: str):
+    conn = get_db_connection()
+    cur = conn.cursor(dictionary=True)
+    # انتبه: العمود اسمه Name بحرف كبير في الجدول
+    cur.execute(
+        "SELECT user_id, `Name` AS name, email, password, position, created_at FROM users WHERE email = %s",
+        (email,),
+    )
+    row = cur.fetchone()
+    cur.close()
+    return row
+
+
+def create_user(name: str, email: str, password: str, position: str = "User"):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO users (`Name`, password, email, position, created_at)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (name, password, email, position, datetime.utcnow().isoformat()),
+    )
+    conn.commit()
+    cur.close()
+
+
+def insert_login(user_id: int, email: str):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO login (email, login_time, user_id)
+        VALUES (%s, %s, %s)
+        """,
+        (email, datetime.utcnow().isoformat(), user_id),
+    )
+    conn.commit()
+    cur.close()
+
+
+def save_prediction_to_db(file_name: str, class_en: str):
+    """حفظ نتيجة التصنيف ومسار الصورة."""
+    user_id = st.session_state.get("user_id")
+    email = st.session_state.get("email")
+    if not user_id or not email:
+        return
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    # حفظ الصورة في image_path
+    cur.execute(
+        """
+        INSERT INTO image_path (image_path, timestamp, user_id)
+        VALUES (%s, %s, %s)
+        """,
+        (file_name, datetime.utcnow().isoformat(), user_id),
+    )
+    image_id = cur.lastrowid
+
+    # تحديث / إضافة صف في image_class
+    cur.execute(
+        "SELECT total_images FROM image_class WHERE class_name = %s",
+        (class_en,),
+    )
+    row = cur.fetchone()
+
+    if row:
+        cur.execute(
+            """
+            UPDATE image_class
+            SET total_images = total_images + 1,
+                image_id = %s,
+                image_path = %s
+            WHERE class_name = %s
+            """,
+            (image_id, file_name, class_en),
+        )
+    else:
+        cur.execute(
+            """
+            INSERT INTO image_class (class_name, total_images, image_id, image_path)
+            VALUES (%s, 1, %s, %s)
+            """,
+            (class_en, image_id, file_name),
+        )
+
+    conn.commit()
+    cur.close()
+
+
+@st.cache_data(ttl=10)
+def fetch_users_from_db():
+    conn = get_db_connection()
+    df = pd.read_sql(
+        "SELECT user_id, `Name` AS name, email, password, position, created_at FROM users",
+        conn,
+    )
+    return df
+
+
+@st.cache_data(ttl=10)
+def fetch_logins_from_db():
+    conn = get_db_connection()
+    df = pd.read_sql(
+        """
+        SELECT login_id, email, login_time, user_id
+        FROM login
+        ORDER BY STR_TO_DATE(login_time, '%Y-%m-%dT%H:%i:%s') DESC
+        LIMIT 50
+        """,
+        conn,
+    )
+    return df
 
 
 # ======================= LOGIN PAGE =======================
@@ -120,14 +224,14 @@ def login_page():
                         Vision Maroor Classifier
                     </div>
                     <div style="font-size:13px; color:#dddddd; margin-top:4px;">
-                        Log in using your Email or Username
+                        Log in using your Email
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
 
-            login_id = st.text_input("Email or Username")
+            email_input = st.text_input("Email")
             password = st.text_input("Password", type="password")
 
             col_l, col_r = st.columns(2)
@@ -137,37 +241,23 @@ def login_page():
                 register_btn = st.button("Register", use_container_width=True)
 
             if login_btn:
-                users = st.session_state["users"]
-
-                found_user = None
-                for uname, data in users.items():
-                    if not isinstance(data, dict):
-                        continue
-                    if login_id == uname or login_id == data.get("email"):
-                        found_user = uname
-                        break
-
-                if found_user and users[found_user]["password"] == password:
+                user = get_user_by_email(email_input)
+                if user and user["password"] == password:
                     st.session_state["logged_in"] = True
-                    st.session_state["username"] = found_user
+                    st.session_state["user_id"] = user["user_id"]
+                    st.session_state["email"] = user["email"]
+                    st.session_state["position"] = user["position"]
+                    st.session_state["name"] = user["name"]
                     st.session_state["register_mode"] = False
 
-                    email = ""
-                    if isinstance(users.get(found_user), dict):
-                        email = users[found_user].get("email", "")
-
                     try:
-                        db.collection("logins").add({
-                            "username": found_user,
-                            "email": email,
-                            "login_time": datetime.utcnow().isoformat()
-                        })
+                        insert_login(user["user_id"], user["email"])
                     except Exception as e:
                         st.warning(f"Login record was not saved: {e}")
 
                     st.rerun()
                 else:
-                    st.error("Invalid email/username or password")
+                    st.error("Invalid email or password")
 
             if register_btn:
                 st.session_state["register_mode"] = True
@@ -199,7 +289,7 @@ def register_page():
                 unsafe_allow_html=True,
             )
 
-            new_username = st.text_input("Choose a Username")
+            new_name = st.text_input("Name")
             new_email = st.text_input("Email")
             new_pass = st.text_input("Password", type="password")
             confirm_pass = st.text_input("Confirm Password", type="password")
@@ -211,9 +301,7 @@ def register_page():
                 back_btn = st.button("Back to Login", use_container_width=True)
 
             if create_btn:
-                users = st.session_state["users"]
-
-                if not new_username or not new_email or not new_pass or not confirm_pass:
+                if not new_name or not new_email or not new_pass or not confirm_pass:
                     st.error("All fields are required.")
                 elif "@" not in new_email or "." not in new_email:
                     st.error("Enter a valid email address.")
@@ -223,73 +311,21 @@ def register_page():
                     st.error("Password must contain at least one letter.")
                 elif new_pass != confirm_pass:
                     st.error("Passwords do not match.")
-                elif new_username in users:
-                    st.error("Username already exists.")
-                elif any(
-                    isinstance(data, dict) and data.get("email") == new_email
-                    for data in users.values()
-                ):
-                    st.error("Email is already registered.")
                 else:
-                    st.session_state["users"][new_username] = {
-                        "email": new_email,
-                        "password": new_pass,
-                        "position": "",
-                    }
-
-                    try:
-                        db.collection("users").document(new_username).set({
-                            "email": new_email,
-                            "password": new_pass,  # In real apps store hashed
-                            "position": "",
-                            "created_at": datetime.utcnow().isoformat()
-                        })
-                    except Exception as e:
-                        st.warning(f"User was not saved to Firestore: {e}")
-
-                    st.success("Account created successfully. Please log in.")
-                    st.session_state["register_mode"] = False
-                    st.rerun()
+                    if get_user_by_email(new_email):
+                        st.error("Email is already registered.")
+                    else:
+                        try:
+                            create_user(new_name, new_email, new_pass, position="User")
+                            st.success("Account created successfully. Please log in.")
+                            st.session_state["register_mode"] = False
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Error creating user in DB: {e}")
 
             if back_btn:
                 st.session_state["register_mode"] = False
                 st.rerun()
-
-
-# ======================= ADMIN PAGE HELPERS =======================
-@st.cache_data(ttl=10)
-def fetch_users_from_firestore():
-    users_docs = db.collection("users").stream()
-    rows = []
-    for doc in users_docs:
-        data = doc.to_dict() or {}
-        rows.append({
-            "username": doc.id,
-            "email": data.get("email", ""),
-            "password": data.get("password", ""),
-            "position": data.get("position", ""),
-            "created_at": data.get("created_at", ""),
-        })
-    return rows
-
-
-@st.cache_data(ttl=10)
-def fetch_logins_from_firestore():
-    logs_docs = (
-        db.collection("logins")
-        .order_by("login_time", direction=firestore.Query.DESCENDING)
-        .limit(50)
-        .stream()
-    )
-    rows = []
-    for doc in logs_docs:
-        data = doc.to_dict() or {}
-        rows.append({
-            "username": data.get("username", ""),
-            "email": data.get("email", ""),
-            "login_time": data.get("login_time", ""),
-        })
-    return rows
 
 
 # ======================= ADMIN PAGE =======================
@@ -310,71 +346,51 @@ def admin_page():
         unsafe_allow_html=True
     )
 
-    # ================= TAB: USERS =================
     if admin_tab == "Users":
         st.subheader("Users & Positions")
 
         try:
-            users_rows = fetch_users_from_firestore()
-            if users_rows:
-                df_users = pd.DataFrame(users_rows)
-
-                original_usernames = set(df_users["username"].tolist())
-
+            users_df = fetch_users_from_db()
+            if not users_df.empty:
+                # نخلي name قابل للتعديل برضه
                 edited_df = st.data_editor(
-                    df_users,
+                    users_df,
                     num_rows="dynamic",
-                    disabled=["username", "email", "password", "created_at"],
+                    disabled=["user_id", "email", "password", "created_at"],
                     key="users_editor",
                 )
 
                 if st.button("💾 Save changes"):
-                    new_usernames = set(edited_df["username"].tolist())
-                    deleted_usernames = original_usernames - new_usernames
-
-                    # Update positions for remaining users
-                    for _, row in edited_df.iterrows():
-                        username = row["username"]
-                        position = row.get("position", "")
-
-                        try:
-                            db.collection("users").document(username).update({
-                                "position": position
-                            })
-                        except Exception as e:
-                            st.warning(f"Error updating position for user {username}: {e}")
-
-                        users_dict = st.session_state.get("users", {})
-                        if isinstance(users_dict.get(username), dict):
-                            users_dict[username]["position"] = position
-
-                    # Delete removed users
-                    for username in deleted_usernames:
-                        try:
-                            db.collection("users").document(username).delete()
-                        except Exception as e:
-                            st.warning(f"Error deleting user {username} from Firestore: {e}")
-
-                        try:
-                            st.session_state["users"].pop(username, None)
-                        except Exception:
-                            pass
-
-                    load_users_from_db.clear()
-                    fetch_users_from_firestore.clear()
-
-                    st.success("Positions updated and deleted users removed.")
+                    conn = get_db_connection()
+                    cur = conn.cursor()
+                    try:
+                        for _, row in edited_df.iterrows():
+                            user_id = int(row["user_id"])
+                            position = str(row.get("position", "") or "")
+                            name = str(row.get("name", "") or "")
+                            cur.execute(
+                                "UPDATE users SET position = %s, `Name` = %s WHERE user_id = %s",
+                                (position, name, user_id),
+                            )
+                        conn.commit()
+                        fetch_users_from_db.clear()
+                        st.success("Users updated.")
+                    except Exception as e:
+                        conn.rollback()
+                        st.error(f"Error updating users: {e}")
+                    finally:
+                        cur.close()
             else:
-                st.info("No users found in Firestore.")
+                st.info("No users found in DB.")
         except Exception as e:
             st.error(f"Error reading users: {e}")
 
-        # ========= Add new user from Admin =========
+        # -------- Add new user from Admin --------
         st.markdown("---")
         st.subheader("Add new user")
 
         with st.form("admin_add_user_form"):
-            new_username = st.text_input("Username (unique)", key="admin_new_username")
+            new_name = st.text_input("Name", key="admin_new_name")
             new_email = st.text_input("Email", key="admin_new_email")
             new_pass = st.text_input("Password", type="password", key="admin_new_pass")
             new_position = st.radio(
@@ -383,55 +399,33 @@ def admin_page():
                 index=1,
                 key="admin_new_position"
             )
-
             submit_new_user = st.form_submit_button("➕ Create user")
 
         if submit_new_user:
-            users_dict = st.session_state.get("users", {})
-
-            if not new_username or not new_email or not new_pass:
-                st.error("Username, Email, and Password are all required.")
-            elif new_username in users_dict:
-                st.error("This username already exists.")
-            elif any(
-                isinstance(data, dict) and data.get("email") == new_email
-                for data in users_dict.values()
-            ):
-                st.error("This email is already registered.")
+            if not new_name or not new_email or not new_pass:
+                st.error("Name, Email and Password are required.")
             elif "@" not in new_email or "." not in new_email:
                 st.error("Enter a valid email address.")
             elif len(new_pass) < 8:
                 st.error("Password must be at least 8 characters.")
             else:
-                try:
-                    db.collection("users").document(new_username).set({
-                        "email": new_email,
-                        "password": new_pass,  # In real apps store hashed
-                        "position": new_position,
-                        "created_at": datetime.utcnow().isoformat()
-                    })
+                if get_user_by_email(new_email):
+                    st.error("This email is already registered.")
+                else:
+                    try:
+                        create_user(new_name, new_email, new_pass, new_position)
+                        fetch_users_from_db.clear()
+                        st.success(f"User {new_email} created successfully.")
+                    except Exception as e:
+                        st.error(f"Error creating user in DB: {e}")
 
-                    st.session_state["users"][new_username] = {
-                        "email": new_email,
-                        "password": new_pass,
-                        "position": new_position,
-                    }
-
-                    load_users_from_db.clear()
-                    fetch_users_from_firestore.clear()
-
-                    st.success(f"User {new_username} created successfully.")
-                except Exception as e:
-                    st.error(f"Error creating user in Firestore: {e}")
-
-    # ================= TAB: LOGIN EVENTS =================
     else:
         st.subheader("Login events")
 
         try:
-            login_rows = fetch_logins_from_firestore()
-            if login_rows:
-                st.table(login_rows)
+            login_df = fetch_logins_from_db()
+            if not login_df.empty:
+                st.table(login_df)
                 st.caption("Only the most recent 50 logins are displayed.")
             else:
                 st.info("No login records yet.")
@@ -439,7 +433,7 @@ def admin_page():
             st.error(f"Error reading login records: {e}")
 
 
-# ======================= PAGE CONTROL =======================
+# ======================= ROUTING (LOGIN / REGISTER / MAIN) =======================
 if st.session_state["register_mode"] and not st.session_state["logged_in"]:
     register_page()
     st.stop()
@@ -448,13 +442,12 @@ if not st.session_state["logged_in"]:
     login_page()
     st.stop()
 
-current_user = st.session_state.get("username")
-users_dict_full = st.session_state.get("users", {})
-user_position = ""
-if isinstance(users_dict_full.get(current_user), dict):
-    user_position = users_dict_full[current_user].get("position", "") or ""
+current_name = st.session_state.get("name") or "Unknown"
+current_position = st.session_state.get("position") or ""
+is_admin = str(current_position).lower() == "admin"
 
-is_admin = str(user_position).lower() == "admin"
+# Welcome في أعلى الـ sidebar بالاسم
+st.sidebar.write(f"Welcome {current_name} !")
 
 if is_admin:
     page = st.sidebar.radio("Page", ["Classifying", "Admin page"], index=0)
@@ -465,12 +458,11 @@ if page == "Admin page" and is_admin:
     admin_page()
     st.stop()
 
-# ---------------- Model paths ----------------
+# ======================= MODEL & LABELS =======================
 APP_DIR = Path(__file__).resolve().parent
 MODEL_PATH = APP_DIR / "traffic35_1.keras"
 INPUT_SIZE = 35
 
-# ====== Labels (EN + AR) ======
 LABELS_EN = [
     "Speed limit (20km/h)", "Speed limit (30km/h)", "Speed limit (50km/h)",
     "Speed limit (60km/h)", "Speed limit (70km/h)", "Speed limit (80km/h)",
@@ -506,7 +498,6 @@ LABELS_AR = [
 ]
 
 
-# ---------------- Model helper functions ----------------
 def build_backbone_35x35x3():
     inp = Input(shape=(35, 35, 3))
     x = layers.Conv2D(32, 3, activation="relu", padding="same")(inp)
@@ -537,12 +528,12 @@ def load_full_or_wrap_head(model_path: Path):
         return m, INPUT_SIZE
     inp, feat512 = build_backbone_35x35x3()
     out = m(feat512)
-    return Model(inp, out, name="wrapped_head_30x30x3"), INPUT_SIZE
+    return Model(inp, out, name="wrapped_head_35x35x3"), INPUT_SIZE
 
 
 def load_image_from_bytes(b: bytes) -> Image.Image:
     if not b:
-        raise ValueError("The file is empty")
+        raise ValueError("The file is not valid")
     return Image.open(BytesIO(b)).convert("RGB")
 
 
@@ -592,16 +583,13 @@ tts_slow = st.sidebar.toggle("Slow speed", value=False)
 auto_speak = st.sidebar.checkbox("Auto speech", value=True)
 
 st.sidebar.markdown("---")
-current_user_sidebar = st.session_state.get("username", "Unknown")
-current_user_position = ""
-users_dict_for_sidebar = st.session_state.get("users", {})
-if isinstance(users_dict_for_sidebar.get(current_user_sidebar), dict):
-    current_user_position = users_dict_for_sidebar[current_user_sidebar].get("position", "")
 
-st.sidebar.write(f"User: {current_user_sidebar} ({current_user_position})")
 if st.sidebar.button("Log out"):
     st.session_state["logged_in"] = False
-    st.session_state["username"] = None
+    st.session_state["user_id"] = None
+    st.session_state["email"] = None
+    st.session_state["position"] = None
+    st.session_state["name"] = None
     st.rerun()
 
 # Load model
@@ -664,7 +652,7 @@ with left:
         except Exception as e:
             st.error(f"Unable to read the image: {e}")
 
-# -------- Right column: result + Firestore save --------
+# -------- Right column: result + DB save --------
 with right:
     st.markdown("<h2 style='margin-top:0;'>Result</h2>", unsafe_allow_html=True)
 
@@ -699,29 +687,11 @@ with right:
             f"**English:** {class_en}"
         )
 
-        # -------- Save in Firestore collections --------
+        # -------- Save in MySQL --------
         try:
-            username = st.session_state.get("username", "unknown")
-            users_dict = st.session_state.get("users", {})
-            user_email = ""
-            if isinstance(users_dict, dict) and isinstance(users_dict.get(username), dict):
-                user_email = users_dict[username].get("email", "")
-
-            db.collection("known Image").add({
-                "class": class_en,
-                "image path": file.name,
-                "timestamp": datetime.utcnow().isoformat()
-            })
-
-            db.collection("path_image").add({
-                "date added": datetime.utcnow().isoformat(),
-                "image name": file.name,
-                "path of image": file.name,
-                "user email": user_email,
-            })
-
+            save_prediction_to_db(file.name, class_en)
         except Exception as e:
-            st.warning(f"Could not save to Firestore: {e}")
+            st.warning(f"Could not save to MySQL DB: {e}")
 
         speak_text = class_ar if tts_lang == "ar" else class_en
 

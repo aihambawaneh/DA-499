@@ -1,7 +1,5 @@
 import cv2
 import numpy as np
-import matplotlib.pyplot as plt
-import pandas as pd
 import os
 
 CLASSES = [i for i in range(0,46) if i not in [17, 22, 14, 43, 44, 13, 45]]
@@ -12,29 +10,19 @@ ROTATED_TRIANGLE = [13]
 DIAMOND = [12]
 STOP = [14]
 
-TRAIN_IMAGES_PER_CLASS = pd.DataFrame(data=[0] * 46,
-                                      index=[i for i in range(0,46)],
-                                columns=["Number of images"])
-TEST_IMAGES_PER_CLASS = pd.DataFrame(data=[0] * 46,
-                                     index=[i for i in range(0,46)],
-                                columns=["Number of images"])
-VAL_IMAGES_PER_CLASS = pd.DataFrame(data=[0] * 46,
-                                    index=[i for i in range(0,46)],
-                                columns=["Number of images"])
-
 class SyntheticImageGenerator:
     def __init__(self, full_image, full_bbox):
         self.__full_image = cv2.cvtColor(full_image, cv2.COLOR_BGR2RGB)
-        self.__full_bbox = (
-            full_bbox  # (class_label, n_x_center, n_y_center, n_b_width, n_b_hieght)
-        )
+        self.__full_bbox_normalized = full_bbox
+        self.__full_bbox = None
+        self.yolo_to_pixel_bbox()
 
     def yolo_to_pixel_bbox(self):
         """Converts the YOLO bbox to pixel bbox"""
         # n: Normalized
         # o: Original
         # b: Box
-        class_label, n_x_center, n_y_center, n_b_width, n_b_height = self.__full_bbox
+        class_label, n_x_center, n_y_center, n_b_width, n_b_height = self.__full_bbox_normalized
         image_height, image_width, _ = self.__full_image.shape
 
         o_x_center = n_x_center * image_width
@@ -57,11 +45,10 @@ class SyntheticImageGenerator:
 
     def cropped_image_resize(self, cropped_image):
         """Resizes the cropped image to fit the boundary box of the sign in the full image"""
-        self.yolo_to_pixel_bbox()
-        new_height = self.__full_bbox[4] - self.__full_bbox[2]
-        new_width = self.__full_bbox[3] - self.__full_bbox[1]
-        cropped_image = cv2.resize(cropped_image, (new_width, new_height))
-        return cropped_image
+        _, x1, y1, x2, y2 = self.__full_bbox
+        new_height = y2 - y1
+        new_width = x2 - x1
+        return cv2.resize(cropped_image.copy(), (new_width, new_height), interpolation=cv2.INTER_AREA)
 
     # def paste(self, cropped_image):
     #     """Paste the cropped image over the full image"""
@@ -69,6 +56,7 @@ class SyntheticImageGenerator:
     #     synthetic_image = self.__full_image.copy()
     #     synthetic_image[top_left_y:bottom_right_y, top_left_x:bottom_right_x] = cropped_image
     #     return synthetic_image
+
 
     def paste(self, sign_bgr):
         cls, x1, y1, x2, y2 = self.__full_bbox
@@ -141,23 +129,6 @@ class SyntheticImageGenerator:
         
         return synth
 
-
-
-def existing_images_counter(labels_path):
-    for folder in ["train", "test", "val"]:
-        bbox_files = os.listdir(labels_path + folder)
-        for txt_file in bbox_files:
-            file_path = labels_path + folder + f"/{txt_file}"
-            with open(file_path, "r") as file:
-                content = file.readlines()
-            for line in content:
-                class_label = int(line.split()[0])
-                if folder == "train":
-                    TRAIN_IMAGES_PER_CLASS.loc[class_label] += 1
-                elif folder == "test":
-                    TEST_IMAGES_PER_CLASS.loc[class_label] += 1
-                else:
-                    VAL_IMAGES_PER_CLASS.loc[class_label] += 1
 
 def read_bbox(bbox_path, returned_dtype="float", class_label=None):
     with open(bbox_path, "r") as file:
@@ -242,20 +213,9 @@ def A():
 
 A()
 
+# generate("train", 50)
 
-
-generate("train", 5)
-
-labels_path = f"{os.path.dirname(
-    os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__))
-    ))}/Data/Jordanian data/labels/"
-
-# existing_images_counter(labels_path)
-# print(TRAIN_IMAGES_PER_CLASS)
-# A()
-# print(TEST_IMAGES_PER_CLASS)
-# A()
-# print(VAL_IMAGES_PER_CLASS)
-# A()
+# generate("train", 900)
+generate("val", 180)
+generate("test", 100)
 

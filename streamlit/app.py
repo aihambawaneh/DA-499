@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
-from pathlib import Path
+from pathlib import Path  
 from io import BytesIO
 import base64
 import hashlib
 import uuid
 from datetime import datetime
-
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 import streamlit as st
@@ -14,13 +13,13 @@ from tensorflow.keras import layers, Model, Input
 from gtts import gTTS
 import streamlit.components.v1 as components
 import pandas as pd
-import mysql.connector  # MySQL
+import mysql.connector 
 
 # ======================= MySQL CONFIG =======================
 DB_CONFIG = {
     "host": "localhost",
-    "user": "root",          # غيّرها لو عندك يوزر مختلف
-    "password": "",          # حط الباسورد لو فيه
+    "user": "root",         
+    "password": "",         
     "database": "vision maroor",
 }
 
@@ -38,9 +37,8 @@ st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
 if "sidebar_open" not in st.session_state:
     st.session_state["sidebar_open"] = True  # Open by default
 
-top_col1, top_col2 = st.columns([1, 9])
-
 # ---------------- App background style ----------------
+
 st.markdown("""
 <style>
 [data-testid="stAppViewContainer"] {
@@ -88,8 +86,7 @@ if "name" not in st.session_state:
 # ======================= DB HELPERS =======================
 def get_user_by_email(email: str):
     conn = get_db_connection()
-    cur = conn.cursor(dictionary=True)
-    # انتبه: العمود اسمه Name بحرف كبير في الجدول
+    cur = conn.cursor(dictionary=True)    
     cur.execute(
         "SELECT user_id, `Name` AS name, email, password, position, created_at FROM users WHERE email = %s",
         (email,),
@@ -128,7 +125,6 @@ def insert_login(user_id: int, email: str):
 
 
 def save_prediction_to_db(file_name: str, class_en: str):
-    """حفظ نتيجة التصنيف ومسار الصورة."""
     user_id = st.session_state.get("user_id")
     email = st.session_state.get("email")
     if not user_id or not email:
@@ -137,7 +133,6 @@ def save_prediction_to_db(file_name: str, class_en: str):
     conn = get_db_connection()
     cur = conn.cursor()
 
-    # حفظ الصورة في image_path
     cur.execute(
         """
         INSERT INTO image_path (image_path, timestamp, user_id)
@@ -147,7 +142,6 @@ def save_prediction_to_db(file_name: str, class_en: str):
     )
     image_id = cur.lastrowid
 
-    # تحديث / إضافة صف في image_class
     cur.execute(
         "SELECT total_images FROM image_class WHERE class_name = %s",
         (class_en,),
@@ -352,7 +346,6 @@ def admin_page():
         try:
             users_df = fetch_users_from_db()
             if not users_df.empty:
-                # نخلي name قابل للتعديل برضه
                 edited_df = st.data_editor(
                     users_df,
                     num_rows="dynamic",

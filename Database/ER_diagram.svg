@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1107pt" height="581pt" viewBox="0.00 0.00 1107.00 581.00">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 577)">
+<title>ER</title>
+<polygon fill="white" stroke="none" points="-4,4 -4,-577 1103.42,-577 1103.42,4 -4,4"/>
+<!-- users -->
+<g id="node1" class="node">
+<title>users</title>
+<polygon fill="none" stroke="black" points="64.23,-225 0,-225 0,-189 64.23,-189 64.23,-225"/>
+<text xml:space="preserve" text-anchor="middle" x="32.12" y="-202.8" font-family="Helvetica,sans-Serif" font-size="14.00">USERS</text>
+</g>
+<!-- rel_user_login -->
+<g id="node5" class="node">
+<title>rel_user_login</title>
+<polygon fill="none" stroke="black" points="201.02,-471 107.23,-453 201.02,-435 294.8,-453 201.02,-471"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-448.8" font-family="Helvetica,sans-Serif" font-size="14.00">HAS_LOGIN</text>
+</g>
+<!-- users&#45;&#45;rel_user_login -->
+<g id="edge18" class="edge">
+<title>users--rel_user_login</title>
+<path fill="none" stroke="black" d="M38.59,-225.42C48.58,-257.03 72.08,-322.69 107.23,-369 128.52,-397.04 160.02,-423.23 180.28,-438.68"/>
+<text xml:space="preserve" text-anchor="middle" x="85.73" y="-344.97" font-family="Times,serif" font-size="14.00">1</text>
+</g>
+<!-- rel_user_image -->
+<g id="node6" class="node">
+<title>rel_user_image</title>
+<polygon fill="none" stroke="black" points="201.02,-360 120.14,-342 201.02,-324 281.9,-342 201.02,-360"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-337.8" font-family="Helvetica,sans-Serif" font-size="14.00">UPLOADS</text>
+</g>
+<!-- users&#45;&#45;rel_user_image -->
+<g id="edge20" class="edge">
+<title>users--rel_user_image</title>
+<path fill="none" stroke="black" d="M40.81,-225.18C51.93,-249.29 74.81,-291.54 107.23,-315 120.28,-324.44 136.59,-330.6 151.88,-334.6"/>
+<text xml:space="preserve" text-anchor="middle" x="85.73" y="-302.84" font-family="Times,serif" font-size="14.00">1</text>
+</g>
+<!-- user_id -->
+<g id="node8" class="node">
+<title>user_id</title>
+<ellipse fill="none" stroke="black" cx="201.02" cy="-288" rx="64.71" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-283.8" font-family="Helvetica,sans-Serif" font-size="14.00">user_id (PK)</text>
+</g>
+<!-- users&#45;&#45;user_id -->
+<g id="edge1" class="edge">
+<title>users--user_id</title>
+<path fill="none" stroke="black" d="M54.21,-225.44C68.39,-237.03 87.94,-251.53 107.23,-261 120.49,-267.51 135.59,-272.73 149.71,-276.78"/>
+</g>
+<!-- name -->
+<g id="node9" class="node">
+<title>name</title>
+<ellipse fill="none" stroke="black" cx="201.02" cy="-234" rx="36.8" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-229.8" font-family="Helvetica,sans-Serif" font-size="14.00">Name</text>
+</g>
+<!-- users&#45;&#45;name -->
+<g id="edge2" class="edge">
+<title>users--name</title>
+<path fill="none" stroke="black" d="M64.51,-212.08C93.31,-216.74 135.88,-223.62 165.6,-228.43"/>
+</g>
+<!-- email -->
+<g id="node10" class="node">
+<title>email</title>
+<ellipse fill="none" stroke="black" cx="201.02" cy="-180" rx="81.86" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-175.8" font-family="Helvetica,sans-Serif" font-size="14.00">Email (UNIQUE)</text>
+</g>
+<!-- users&#45;&#45;email -->
+<g id="edge3" class="edge">
+<title>users--email</title>
+<path fill="none" stroke="black" d="M64.51,-201.92C84.06,-198.76 109.95,-194.57 133.86,-190.7"/>
+</g>
+<!-- password -->
+<g id="node11" class="node">
+<title>password</title>
+<ellipse fill="none" stroke="black" cx="201.02" cy="-126" rx="53.44" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-121.8" font-family="Helvetica,sans-Serif" font-size="14.00">Password</text>
+</g>
+<!-- users&#45;&#45;password -->
+<g id="edge4" class="edge">
+<title>users--password</title>
+<path fill="none" stroke="black" d="M54.21,-188.56C68.39,-176.97 87.94,-162.47 107.23,-153 122.29,-145.61 139.74,-139.87 155.42,-135.62"/>
+</g>
+<!-- position -->
+<g id="node12" class="node">
+<title>position</title>
+<ellipse fill="none" stroke="black" cx="201.02" cy="-72" rx="45.39" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-67.8" font-family="Helvetica,sans-Serif" font-size="14.00">Position</text>
+</g>
+<!-- users&#45;&#45;position -->
+<g id="edge5" class="edge">
+<title>users--position</title>
+<path fill="none" stroke="black" d="M40.81,-188.82C51.93,-164.71 74.81,-122.46 107.23,-99 122.05,-88.28 141.07,-81.8 158.03,-77.88"/>
+</g>
+<!-- created_at -->
+<g id="node13" class="node">
+<title>created_at</title>
+<ellipse fill="none" stroke="black" cx="201.02" cy="-18" rx="56.67" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="201.02" y="-13.8" font-family="Helvetica,sans-Serif" font-size="14.00">created_at</text>
+</g>
+<!-- users&#45;&#45;created_at -->
+<g id="edge6" class="edge">
+<title>users--created_at</title>
+<path fill="none" stroke="black" d="M36.33,-188.7C43.17,-155.16 62.41,-83.72 107.23,-45 118.66,-35.13 133.52,-28.86 147.99,-24.89"/>
+</g>
+<!-- login -->
+<g id="node2" class="node">
+<title>login</title>
+<polygon fill="none" stroke="black" points="423.81,-492 364.25,-492 364.25,-456 423.81,-456 423.81,-492"/>
+<text xml:space="preserve" text-anchor="middle" x="394.03" y="-469.8" font-family="Helvetica,sans-Serif" font-size="14.00">LOGIN</text>
+</g>
+<!-- login_id -->
+<g id="node14" class="node">
+<title>login_id</title>
+<ellipse fill="none" stroke="black" cx="611.26" cy="-555" rx="66.32" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-550.8" font-family="Helvetica,sans-Serif" font-size="14.00">login_id (PK)</text>
+</g>
+<!-- login&#45;&#45;login_id -->
+<g id="edge7" class="edge">
+<title>login--login_id</title>
+<path fill="none" stroke="black" d="M422.26,-492.34C440.72,-504.03 466.06,-518.69 490.15,-528 510.19,-535.74 533,-541.57 553.33,-545.79"/>
+</g>
+<!-- login_time -->
+<g id="node15" class="node">
+<title>login_time</title>
+<ellipse fill="none" stroke="black" cx="611.26" cy="-501" rx="55.05" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-496.8" font-family="Helvetica,sans-Serif" font-size="14.00">login_time</text>
+</g>
+<!-- login&#45;&#45;login_time -->
+<g id="edge8" class="edge">
+<title>login--login_time</title>
+<path fill="none" stroke="black" d="M424.06,-477.64C458.71,-481.99 517.27,-489.33 559.47,-494.63"/>
+</g>
+<!-- login_uid_fk -->
+<g id="node16" class="node">
+<title>login_uid_fk</title>
+<ellipse fill="none" stroke="black" cx="611.26" cy="-447" rx="64.16" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-442.8" font-family="Helvetica,sans-Serif" font-size="14.00">user_id (FK)</text>
+</g>
+<!-- login&#45;&#45;login_uid_fk -->
+<g id="edge9" class="edge">
+<title>login--login_uid_fk</title>
+<path fill="none" stroke="black" d="M424.06,-470.36C456.76,-466.26 510.75,-459.48 552.19,-454.28"/>
+</g>
+<!-- image_path -->
+<g id="node3" class="node">
+<title>image_path</title>
+<polygon fill="none" stroke="black" points="447.15,-311 340.91,-311 340.91,-275 447.15,-275 447.15,-311"/>
+<text xml:space="preserve" text-anchor="middle" x="394.03" y="-288.8" font-family="Helvetica,sans-Serif" font-size="14.00">IMAGE_PATH</text>
+</g>
+<!-- rel_image_class -->
+<g id="node7" class="node">
+<title>rel_image_class</title>
+<polygon fill="none" stroke="black" points="611.26,-411 490.15,-393 611.26,-375 732.37,-393 611.26,-411"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-388.8" font-family="Helvetica,sans-Serif" font-size="14.00">CLASSIFIED_AS</text>
+</g>
+<!-- image_path&#45;&#45;rel_image_class -->
+<g id="edge22" class="edge">
+<title>image_path--rel_image_class</title>
+<path fill="none" stroke="black" d="M413.77,-311.41C431.85,-328.14 460.74,-352.23 490.15,-366 507.76,-374.25 528.03,-380.04 546.84,-384.09"/>
+<text xml:space="preserve" text-anchor="middle" x="468.65" y="-359.29" font-family="Times,serif" font-size="14.00">1</text>
+</g>
+<!-- image_id -->
+<g id="node17" class="node">
+<title>image_id</title>
+<ellipse fill="none" stroke="black" cx="611.26" cy="-339" rx="72.22" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-334.8" font-family="Helvetica,sans-Serif" font-size="14.00">image_id (PK)</text>
+</g>
+<!-- image_path&#45;&#45;image_id -->
+<g id="edge10" class="edge">
+<title>image_path--image_id</title>
+<path fill="none" stroke="black" d="M447.41,-304.19C480.13,-311.19 522.21,-320.18 555.39,-327.27"/>
+</g>
+<!-- image_path_attr -->
+<g id="node18" class="node">
+<title>image_path_attr</title>
+<ellipse fill="none" stroke="black" cx="611.26" cy="-285" rx="61.5" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-280.8" font-family="Helvetica,sans-Serif" font-size="14.00">image_path</text>
+</g>
+<!-- image_path&#45;&#45;image_path_attr -->
+<g id="edge11" class="edge">
+<title>image_path--image_path_attr</title>
+<path fill="none" stroke="black" d="M447.41,-291.05C478.39,-289.9 517.75,-288.44 550.02,-287.24"/>
+</g>
+<!-- timestamp_attr -->
+<g id="node19" class="node">
+<title>timestamp_attr</title>
+<ellipse fill="none" stroke="black" cx="611.26" cy="-231" rx="55.58" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-226.8" font-family="Helvetica,sans-Serif" font-size="14.00">timestamp</text>
+</g>
+<!-- image_path&#45;&#45;timestamp_attr -->
+<g id="edge12" class="edge">
+<title>image_path--timestamp_attr</title>
+<path fill="none" stroke="black" d="M441.07,-274.68C456.52,-268.9 473.95,-262.78 490.15,-258 513.83,-251.02 540.59,-244.84 562.83,-240.16"/>
+</g>
+<!-- img_uid_fk -->
+<g id="node20" class="node">
+<title>img_uid_fk</title>
+<ellipse fill="none" stroke="black" cx="611.26" cy="-177" rx="64.16" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="611.26" y="-172.8" font-family="Helvetica,sans-Serif" font-size="14.00">user_id (FK)</text>
+</g>
+<!-- image_path&#45;&#45;img_uid_fk -->
+<g id="edge13" class="edge">
+<title>image_path--img_uid_fk</title>
+<path fill="none" stroke="black" d="M409.42,-274.61C426.46,-254.16 456.77,-221.66 490.15,-204 508.85,-194.1 531.05,-187.82 551.25,-183.84"/>
+</g>
+<!-- image_class -->
+<g id="node4" class="node">
+<title>image_class</title>
+<polygon fill="none" stroke="black" points="893.29,-411 778.48,-411 778.48,-375 893.29,-375 893.29,-411"/>
+<text xml:space="preserve" text-anchor="middle" x="835.89" y="-388.8" font-family="Helvetica,sans-Serif" font-size="14.00">IMAGE_CLASS</text>
+</g>
+<!-- class_name -->
+<g id="node21" class="node">
+<title>class_name</title>
+<ellipse fill="none" stroke="black" cx="1014.86" cy="-474" rx="84.56" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="1014.86" y="-469.8" font-family="Helvetica,sans-Serif" font-size="14.00">class_name (PK)</text>
+</g>
+<!-- image_class&#45;&#45;class_name -->
+<g id="edge14" class="edge">
+<title>image_class--class_name</title>
+<path fill="none" stroke="black" d="M865.09,-411.41C883.21,-422.7 907.53,-436.88 930.29,-447 940.6,-451.58 951.93,-455.77 962.83,-459.41"/>
+</g>
+<!-- total_images -->
+<g id="node22" class="node">
+<title>total_images</title>
+<ellipse fill="none" stroke="black" cx="1014.86" cy="-420" rx="65.79" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="1014.86" y="-415.8" font-family="Helvetica,sans-Serif" font-size="14.00">total_images</text>
+</g>
+<!-- image_class&#45;&#45;total_images -->
+<g id="edge15" class="edge">
+<title>image_class--total_images</title>
+<path fill="none" stroke="black" d="M893.37,-401.62C913.6,-404.7 936.41,-408.18 956.7,-411.28"/>
+</g>
+<!-- ic_img_id_fk -->
+<g id="node23" class="node">
+<title>ic_img_id_fk</title>
+<ellipse fill="none" stroke="black" cx="1014.86" cy="-366" rx="71.68" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="1014.86" y="-361.8" font-family="Helvetica,sans-Serif" font-size="14.00">image_id (FK)</text>
+</g>
+<!-- image_class&#45;&#45;ic_img_id_fk -->
+<g id="edge16" class="edge">
+<title>image_class--ic_img_id_fk</title>
+<path fill="none" stroke="black" d="M893.37,-384.38C912.28,-381.5 933.45,-378.27 952.71,-375.33"/>
+</g>
+<!-- ic_img_path -->
+<g id="node24" class="node">
+<title>ic_img_path</title>
+<ellipse fill="none" stroke="black" cx="1014.86" cy="-312" rx="61.5" ry="18"/>
+<text xml:space="preserve" text-anchor="middle" x="1014.86" y="-307.8" font-family="Helvetica,sans-Serif" font-size="14.00">image_path</text>
+</g>
+<!-- image_class&#45;&#45;ic_img_path -->
+<g id="edge17" class="edge">
+<title>image_class--ic_img_path</title>
+<path fill="none" stroke="black" d="M865.09,-374.59C883.21,-363.3 907.53,-349.12 930.29,-339 942.69,-333.49 956.57,-328.54 969.4,-324.44"/>
+</g>
+<!-- rel_user_login&#45;&#45;login -->
+<g id="edge19" class="edge">
+<title>rel_user_login--login</title>
+<path fill="none" stroke="black" d="M262.45,-459.64C296.34,-463.37 337.06,-467.85 363.92,-470.8"/>
+<text xml:space="preserve" text-anchor="middle" x="317.85" y="-470.2" font-family="Times,serif" font-size="14.00">N</text>
+</g>
+<!-- rel_user_image&#45;&#45;image_path -->
+<g id="edge21" class="edge">
+<title>rel_user_image--image_path</title>
+<path fill="none" stroke="black" d="M239.75,-332.32C268.57,-324.93 308.61,-314.65 340.55,-306.46"/>
+<text xml:space="preserve" text-anchor="middle" x="317.85" y="-317.31" font-family="Times,serif" font-size="14.00">N</text>
+</g>
+<!-- rel_image_class&#45;&#45;image_class -->
+<g id="edge23" class="edge">
+<title>rel_image_class--image_class</title>
+<path fill="none" stroke="black" d="M735.62,-393C750.47,-393 765.02,-393 778.22,-393"/>
+<text xml:space="preserve" text-anchor="middle" x="755.42" y="-397.2" font-family="Times,serif" font-size="14.00">N</text>
+</g>
+</g>
+</svg>

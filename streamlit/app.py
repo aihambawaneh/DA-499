@@ -1,26 +1,40 @@
 # -*- coding: utf-8 -*-
-from pathlib import Path  
+from pathlib import Path
 from io import BytesIO
 import base64
 import hashlib
 import uuid
 from datetime import datetime
+
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 import streamlit as st
+from streamlit_cookies_manager import EncryptedCookieManager
 from tensorflow.keras.models import load_model
 from tensorflow.keras import layers, Model, Input
 from gtts import gTTS
 import streamlit.components.v1 as components
 import pandas as pd
-import mysql.connector 
+import mysql.connector
+
+# ======================= PAGE CONFIG =======================
+st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
+
+# ======================= COOKIES (للاحتفاظ باليوزر بعد الريفرش) =======================
+cookies = EncryptedCookieManager(
+    prefix="vision_maroor",
+    password="CHANGE_ME_TO_LONG_SECRET",  # غيّرها لكلمة سر قوية
+)
+
+if not cookies.ready():
+    st.stop()
 
 # ======================= MySQL CONFIG =======================
 DB_CONFIG = {
     "host": "localhost",
-    "user": "root",         
-    "password": "",         
-    "database": "vision maroor",
+    "user": "root",          # عدّل حسب إعدادك
+    "password": "",          # عدّل حسب إعدادك
+    "database": "vision_maroor",  # اسم قاعدة البيانات
 }
 
 
@@ -30,16 +44,9 @@ def get_db_connection():
     return conn
 
 
-# ======================= PAGE CONFIG =======================
-st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
-
-# Sidebar state
-if "sidebar_open" not in st.session_state:
-    st.session_state["sidebar_open"] = True  # Open by default
-
 # ---------------- App background style ----------------
-
-st.markdown("""
+st.markdown(
+    """
 <style>
 [data-testid="stAppViewContainer"] {
     background: linear-gradient(135deg, #1f2b5f 0%, #0f172a 45%, #0d1424 100%) !important;
@@ -61,11 +68,23 @@ st.markdown("""
     background: transparent !important;
 }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
-# ======================= SESSION KEYS =======================
+# ======================= SESSION KEYS (مع قراءة القيم من الكوكيز) =======================
 if "logged_in" not in st.session_state:
-    st.session_state["logged_in"] = False
+    if cookies.get("logged_in") == "1":
+        st.session_state["logged_in"] = True
+        try:
+            st.session_state["user_id"] = int(cookies.get("user_id") or 0) or None
+        except ValueError:
+            st.session_state["user_id"] = None
+        st.session_state["email"] = cookies.get("email")
+        st.session_state["position"] = cookies.get("position")
+        st.session_state["name"] = cookies.get("name")
+    else:
+        st.session_state["logged_in"] = False
 
 if "register_mode" not in st.session_state:
     st.session_state["register_mode"] = False
@@ -86,9 +105,10 @@ if "name" not in st.session_state:
 # ======================= DB HELPERS =======================
 def get_user_by_email(email: str):
     conn = get_db_connection()
-    cur = conn.cursor(dictionary=True)    
+    cur = conn.cursor(dictionary=True)
     cur.execute(
-        "SELECT user_id, `Name` AS name, email, password, position, created_at FROM users WHERE email = %s",
+        "SELECT user_id, `Name` AS name, email, password, position, created_at "
+        "FROM users WHERE email = %s",
         (email,),
     )
     row = cur.fetchone()
@@ -189,7 +209,7 @@ def fetch_logins_from_db():
         """
         SELECT login_id, email, login_time, user_id
         FROM login
-        ORDER BY STR_TO_DATE(login_time, '%Y-%m-%dT%H:%i:%s') DESC
+        ORDER BY login_time DESC
         LIMIT 50
         """,
         conn,
@@ -237,12 +257,21 @@ def login_page():
             if login_btn:
                 user = get_user_by_email(email_input)
                 if user and user["password"] == password:
+                    # session_state
                     st.session_state["logged_in"] = True
                     st.session_state["user_id"] = user["user_id"]
                     st.session_state["email"] = user["email"]
                     st.session_state["position"] = user["position"]
                     st.session_state["name"] = user["name"]
                     st.session_state["register_mode"] = False
+
+                    # cookies
+                    cookies["logged_in"] = "1"
+                    cookies["user_id"] = str(user["user_id"])
+                    cookies["email"] = user["email"]
+                    cookies["position"] = user["position"]
+                    cookies["name"] = user["name"]
+                    cookies.save()
 
                     try:
                         insert_login(user["user_id"], user["email"])
@@ -328,7 +357,7 @@ def admin_page():
         "Admin section",
         ["Users", "Login events"],
         index=0,
-        key="admin_tab_radio"
+        key="admin_tab_radio",
     )
 
     st.markdown(
@@ -337,7 +366,7 @@ def admin_page():
             <h1>Admin page</h1>
         </div>
         """,
-        unsafe_allow_html=True
+        unsafe_allow_html=True,
     )
 
     if admin_tab == "Users":
@@ -378,7 +407,6 @@ def admin_page():
         except Exception as e:
             st.error(f"Error reading users: {e}")
 
-        # -------- Add new user from Admin --------
         st.markdown("---")
         st.subheader("Add new user")
 
@@ -390,7 +418,7 @@ def admin_page():
                 "Position",
                 ["Admin", "User"],
                 index=1,
-                key="admin_new_position"
+                key="admin_new_position",
             )
             submit_new_user = st.form_submit_button("➕ Create user")
 
@@ -426,68 +454,107 @@ def admin_page():
             st.error(f"Error reading login records: {e}")
 
 
-# ======================= ROUTING (LOGIN / REGISTER / MAIN) =======================
-if st.session_state["register_mode"] and not st.session_state["logged_in"]:
-    register_page()
-    st.stop()
-
-if not st.session_state["logged_in"]:
-    login_page()
-    st.stop()
-
-current_name = st.session_state.get("name") or "Unknown"
-current_position = st.session_state.get("position") or ""
-is_admin = str(current_position).lower() == "admin"
-
-# Welcome في أعلى الـ sidebar بالاسم
-st.sidebar.write(f"Welcome {current_name} !")
-
-if is_admin:
-    page = st.sidebar.radio("Page", ["Classifying", "Admin page"], index=0)
-else:
-    page = "Classifying"
-
-if page == "Admin page" and is_admin:
-    admin_page()
-    st.stop()
-
 # ======================= MODEL & LABELS =======================
 APP_DIR = Path(__file__).resolve().parent
 MODEL_PATH = APP_DIR / "traffic35_1.keras"
 INPUT_SIZE = 35
 
 LABELS_EN = [
-    "Speed limit (20km/h)", "Speed limit (30km/h)", "Speed limit (50km/h)",
-    "Speed limit (60km/h)", "Speed limit (70km/h)", "Speed limit (80km/h)",
-    "End of speed limit (80km/h)", "Speed limit (100km/h)", "Speed limit (120km/h)",
-    "No passing", "No passing for vehicles over 3.5 metric tons",
-    "Right-of-way at the next intersection", "Priority road", "Yield", "Stop",
-    "No vehicles", "Vehicles over 3.5 metric tons prohibited", "No entry",
-    "General caution", "Dangerous curve to the left", "Dangerous curve to the right",
-    "Double curve", "Bumpy road", "Slippery road", "Road narrows on the right",
-    "Road work", "Traffic signals", "Pedestrians", "Children crossing",
-    "Bicycles crossing", "Beware of ice/snow", "Wild animals crossing",
-    "End of all speed and passing limits", "Turn right ahead", "Turn left ahead",
-    "Ahead only", "Go straight or right", "Go straight or left", "Keep right",
-    "Keep left", "Roundabout mandatory", "End of no passing",
-    "End of no passing by vehicles over 3.5 metric", "Walk", "Don't stop",
+    "Speed limit (20km/h)",
+    "Speed limit (30km/h)",
+    "Speed limit (50km/h)",
+    "Speed limit (60km/h)",
+    "Speed limit (70km/h)",
+    "Speed limit (80km/h)",
+    "End of speed limit (80km/h)",
+    "Speed limit (100km/h)",
+    "Speed limit (120km/h)",
+    "No passing",
+    "No passing for vehicles over 3.5 metric tons",
+    "Right-of-way at the next intersection",
+    "Priority road",
+    "Yield",
+    "Stop",
+    "No vehicles",
+    "Vehicles over 3.5 metric tons prohibited",
+    "No entry",
+    "General caution",
+    "Dangerous curve to the left",
+    "Dangerous curve to the right",
+    "Double curve",
+    "Bumpy road",
+    "Slippery road",
+    "Road narrows on the right",
+    "Road work",
+    "Traffic signals",
+    "Pedestrians",
+    "Children crossing",
+    "Bicycles crossing",
+    "Beware of ice/snow",
+    "Wild animals crossing",
+    "End of all speed and passing limits",
+    "Turn right ahead",
+    "Turn left ahead",
+    "Ahead only",
+    "Go straight or right",
+    "Go straight or left",
+    "Keep right",
+    "Keep left",
+    "Roundabout mandatory",
+    "End of no passing",
+    "End of no passing by vehicles over 3.5 metric",
+    "Walk",
+    "Don't stop",
     "Right or left",
 ]
 
 LABELS_AR = [
-    "السرعة القصوى (20 كم)", "السرعة القصوى (30 كم)", "السرعة القصوى (50 كم)",
-    "السرعة القصوى (60 كم)", "السرعة القصوى (70 كم)", "السرعة القصوى (80 كم)",
-    "نهاية حد السرعة (80 كم)", "السرعة القصوى (100 كم)", "السرعة القصوى (120 كم)",
-    "ممنوع التجاوز", "ممنوع التجاوز للمركبات التي تزيد عن 3.5 طن",
-    "أولوية المرور عند التقاطع التالي", "طريق ذو أولوية", "إعطي أولوية", "توقف",
-    "ممنوع مرور المركبات", "ممنوع مرور المركبات التي تزيد عن 3.5 طن", "ممنوع الدخول",
-    "تحذير عام", "منعطف خطر إلى اليسار", "منعطف خطر إلى اليمين", "منعطفان متتاليان",
-    " مطب", "طريق زلق", "تضيق الطريق من اليمين", "أعمال طريق", "إشارة ضوئية أمامك",
-    "انتبه مشاة", "منطقة عبور أطفال", "عبور دراجات", "احذر الجليد/الثلج",
-    "عبور حيوانات برية", "نهاية جميع قيود السرعة والتجاوز", "انعطف يمينًا ",
-    "انعطف يسارًا ", "إلى الأمام فقط", "سِر مستقيمًا أو يمينًا", "سِر مستقيمًا أو يسارًا",
-    "اتجه يمينًا", "اتجه يسارًا", "دوّار إلزامي", "نهاية منع التجاوز",
-    "نهاية منع التجاوز للمركبات فوق 3.5 طن", "انتبه مشاة", "ممنوع التوقف", "يمين أو يسار",
+    "السرعة القصوى (20 كم)",
+    "السرعة القصوى (30 كم)",
+    "السرعة القصوى (50 كم)",
+    "السرعة القصوى (60 كم)",
+    "السرعة القصوى (70 كم)",
+    "السرعة القصوى (80 كم)",
+    "نهاية حد السرعة (80 كم)",
+    "السرعة القصوى (100 كم)",
+    "السرعة القصوى (120 كم)",
+    "ممنوع التجاوز",
+    "ممنوع التجاوز للمركبات التي تزيد عن 3.5 طن",
+    "أولوية المرور عند التقاطع التالي",
+    "طريق ذو أولوية",
+    "أعطِ أولوية",
+    "توقف",
+    "ممنوع مرور المركبات",
+    "ممنوع مرور المركبات التي تزيد عن 3.5 طن",
+    "ممنوع الدخول",
+    "تحذير عام",
+    "منعطف خطر إلى اليسار",
+    "منعطف خطر إلى اليمين",
+    "منعطفان متتاليان",
+    "مطب",
+    "طريق زلق",
+    "تضيق الطريق من اليمين",
+    "أعمال طريق",
+    "إشارة ضوئية أمامك",
+    "انتبه مشاة",
+    "منطقة عبور أطفال",
+    "عبور دراجات",
+    "احذر الجليد/الثلج",
+    "عبور حيوانات برية",
+    "نهاية جميع قيود السرعة والتجاوز",
+    "انعطف يمينًا",
+    "انعطف يسارًا",
+    "إلى الأمام فقط",
+    "سِر مستقيمًا أو يمينًا",
+    "سِر مستقيمًا أو يسارًا",
+    "اتجه يمينًا",
+    "اتجه يسارًا",
+    "دوّار إلزامي",
+    "نهاية منع التجاوز",
+    "نهاية منع التجاوز للمركبات فوق 3.5 طن",
+    "انتبه مشاة",
+    "ممنوع التوقف",
+    "يمين أو يسار",
 ]
 
 
@@ -557,7 +624,7 @@ def play_autoplay(mp3_bytes: bytes, token: str):
       (function(){{
         const a = document.getElementById("tts-{token}");
         if (!a) return;
-        const tryPlay = () => a.play().catch(() => {{}});
+        const tryPlay = () => a.play().catch(() => {{ }});
         tryPlay();
         setTimeout(tryPlay, 150);
         document.addEventListener("click", tryPlay, {{ once: true }});
@@ -567,6 +634,30 @@ def play_autoplay(mp3_bytes: bytes, token: str):
     """
     components.html(html, height=0)
 
+
+# ======================= ROUTING (LOGIN / REGISTER / MAIN) =======================
+if st.session_state["register_mode"] and not st.session_state["logged_in"]:
+    register_page()
+    st.stop()
+
+if not st.session_state["logged_in"]:
+    login_page()
+    st.stop()
+
+current_name = st.session_state.get("name") or "Unknown"
+current_position = st.session_state.get("position") or ""
+is_admin = str(current_position).lower() == "admin"
+
+st.sidebar.write(f"Welcome {current_name} !")
+
+if is_admin:
+    page = st.sidebar.radio("Page", ["Classifying", "Admin page"], index=0)
+else:
+    page = "Classifying"
+
+if page == "Admin page" and is_admin:
+    admin_page()
+    st.stop()
 
 # ---------------- Sidebar (Settings + logout) ----------------
 st.sidebar.header("Settings")
@@ -583,6 +674,14 @@ if st.sidebar.button("Log out"):
     st.session_state["email"] = None
     st.session_state["position"] = None
     st.session_state["name"] = None
+
+    cookies["logged_in"] = "0"
+    cookies["user_id"] = ""
+    cookies["email"] = ""
+    cookies["position"] = ""
+    cookies["name"] = ""
+    cookies.save()
+
     st.rerun()
 
 # Load model
@@ -594,24 +693,30 @@ except Exception as e:
     st.stop()
 
 # ---------------- Main UI (Classifying) ----------------
-st.markdown("""
+st.markdown(
+    """
 <style>
 .equal-row > div {
     display: flex;
     flex-direction: column;
 }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 st.title("Traffic Sign 🚦")
 
-st.markdown("""
+st.markdown(
+    """
 <style>
 [data-testid="stFileUploader"] [data-testid="stUploadedFile"] {
     display: none !important;
 }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 file_bytes = None
 file_hash = None
@@ -619,7 +724,6 @@ file_hash = None
 st.markdown('<div class="equal-row">', unsafe_allow_html=True)
 left, right = st.columns([1, 1], gap="large")
 
-# -------- Left column: Image --------
 with left:
     st.markdown("<h2 style='margin-top:0;'>The image</h2>", unsafe_allow_html=True)
 
@@ -645,7 +749,6 @@ with left:
         except Exception as e:
             st.error(f"Unable to read the image: {e}")
 
-# -------- Right column: result + DB save --------
 with right:
     st.markdown("<h2 style='margin-top:0;'>Result</h2>", unsafe_allow_html=True)
 
@@ -680,7 +783,6 @@ with right:
             f"**English:** {class_en}"
         )
 
-        # -------- Save in MySQL --------
         try:
             save_prediction_to_db(file.name, class_en)
         except Exception as e:

@@ -20,21 +20,20 @@ import mysql.connector
 # ======================= PAGE CONFIG =======================
 st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
 
-# ======================= COOKIES (للاحتفاظ باليوزر بعد الريفرش) =======================
+# ======================= COOKIES =======================
 cookies = EncryptedCookieManager(
     prefix="vision_maroor",
-    password="CHANGE_ME_TO_LONG_SECRET",  # غيّرها لكلمة سر قوية
+    password="CHANGE_ME_TO_LONG_SECRET",
 )
-
 if not cookies.ready():
     st.stop()
 
 # ======================= MySQL CONFIG =======================
 DB_CONFIG = {
     "host": "localhost",
-    "user": "root",          # عدّل حسب إعدادك
-    "password": "",          # عدّل حسب إعدادك
-    "database": "vision_maroor",  # اسم قاعدة البيانات
+    "user": "root",
+    "password": "",
+    "database": "vision_maroor",
 }
 
 
@@ -72,7 +71,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ======================= SESSION KEYS (مع قراءة القيم من الكوكيز) =======================
+# ======================= SESSION KEYS =======================
 if "logged_in" not in st.session_state:
     if cookies.get("logged_in") == "1":
         st.session_state["logged_in"] = True
@@ -89,17 +88,8 @@ if "logged_in" not in st.session_state:
 if "register_mode" not in st.session_state:
     st.session_state["register_mode"] = False
 
-if "user_id" not in st.session_state:
-    st.session_state["user_id"] = None
-
-if "email" not in st.session_state:
-    st.session_state["email"] = None
-
-if "position" not in st.session_state:
-    st.session_state["position"] = None
-
-if "name" not in st.session_state:
-    st.session_state["name"] = None
+for key in ["user_id", "email", "position", "name"]:
+    st.session_state.setdefault(key, None)
 
 
 # ======================= DB HELPERS =======================
@@ -257,7 +247,6 @@ def login_page():
             if login_btn:
                 user = get_user_by_email(email_input)
                 if user and user["password"] == password:
-                    # session_state
                     st.session_state["logged_in"] = True
                     st.session_state["user_id"] = user["user_id"]
                     st.session_state["email"] = user["email"]
@@ -265,7 +254,6 @@ def login_page():
                     st.session_state["name"] = user["name"]
                     st.session_state["register_mode"] = False
 
-                    # cookies
                     cookies["logged_in"] = "1"
                     cookies["user_id"] = str(user["user_id"])
                     cookies["email"] = user["email"]
@@ -659,7 +647,7 @@ if page == "Admin page" and is_admin:
     admin_page()
     st.stop()
 
-# ---------------- Sidebar (Settings + logout) ----------------
+# ---------------- Sidebar (Settings + logout + input source) ----------------
 st.sidebar.header("Settings")
 threshold = st.sidebar.slider("Threshold", 0.0, 1.0, 0.5, 0.01)
 tts_lang = st.sidebar.selectbox("Spoken language", ["ar", "en"], index=0)
@@ -667,7 +655,14 @@ tts_slow = st.sidebar.toggle("Slow speed", value=False)
 auto_speak = st.sidebar.checkbox("Auto speech", value=True)
 
 st.sidebar.markdown("---")
+input_mode = st.sidebar.radio(
+    "Input source",
+    ["Upload image", "Camera"],
+    index=0,
+    key="input_mode_radio",
+)
 
+st.sidebar.markdown("---")
 if st.sidebar.button("Log out"):
     st.session_state["logged_in"] = False
     st.session_state["user_id"] = None
@@ -718,8 +713,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-file_bytes = None
-file_hash = None
+input_bytes = None
+input_hash = None
+input_filename = None
 
 st.markdown('<div class="equal-row">', unsafe_allow_html=True)
 left, right = st.columns([1, 1], gap="large")
@@ -727,42 +723,54 @@ left, right = st.columns([1, 1], gap="large")
 with left:
     st.markdown("<h2 style='margin-top:0;'>The image</h2>", unsafe_allow_html=True)
 
-    file = st.file_uploader(
-        "Upload the image (PNG/JPG/WEBP/HEIC...)",
-        key="uploader",
-        type=["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "heic", "heif"],
-    )
+    if input_mode == "Upload image":
+        file = st.file_uploader(
+            "Upload the image (PNG/JPG/WEBP/HEIC...)",
+            key="uploader",
+            type=["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "heic", "heif"],
+        )
+        if file is not None:
+            st.write(f"**Image name:** {file.name}")
+            input_bytes = file.getvalue()
+            input_filename = file.name
+    else:
+        camera_image = st.camera_input("Camera capture")
+        if camera_image is not None:
+            input_bytes = camera_image.getvalue()
+            input_filename = "camera_capture.png"
 
-    if file is not None:
-        st.write(f"**Image name:** {file.name}")
-
-        file_bytes = file.getvalue()
-        file_hash = hashlib.md5(file_bytes).hexdigest()
-
+    if input_bytes is not None:
+        input_hash = hashlib.md5(input_bytes).hexdigest()
         try:
             st.image(
-                load_image_from_bytes(file_bytes),
+                load_image_from_bytes(input_bytes),
                 use_container_width=False,
                 width=300,
             )
-            st.caption(f"{file.name} | {len(file_bytes)} bytes | RGB")
+            st.caption(
+                f"{input_filename} | {len(input_bytes)} bytes | RGB (from {input_mode})"
+            )
         except Exception as e:
             st.error(f"Unable to read the image: {e}")
+            input_bytes = None
 
 with right:
     st.markdown("<h2 style='margin-top:0;'>Result</h2>", unsafe_allow_html=True)
 
-    if not file_bytes:
-        st.info("Upload an image to display the prediction.")
+    if not input_bytes:
+        if input_mode == "Upload image":
+            st.info("Upload an image to display the prediction.")
+        else:
+            st.info("Capture an image from the camera to display the prediction.")
         st.markdown("</div>", unsafe_allow_html=True)
         st.stop()
 
-    changed = st.session_state.get("last_file_hash") != file_hash
+    changed = st.session_state.get("last_input_hash") != input_hash
     if changed:
-        st.session_state["last_file_hash"] = file_hash
+        st.session_state["last_input_hash"] = input_hash
 
     try:
-        image = load_image_from_bytes(file_bytes)
+        image = load_image_from_bytes(input_bytes)
         x = preprocess(image, size)
         with st.spinner("Predicting…"):
             preds = model.predict(x, verbose=0)
@@ -784,7 +792,7 @@ with right:
         )
 
         try:
-            save_prediction_to_db(file.name, class_en)
+            save_prediction_to_db(input_filename or "image", class_en)
         except Exception as e:
             st.warning(f"Could not save to MySQL DB: {e}")
 

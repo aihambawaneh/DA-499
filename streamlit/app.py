@@ -16,6 +16,7 @@ from gtts import gTTS
 import streamlit.components.v1 as components
 import pandas as pd
 import mysql.connector
+import cv2  # <<< للكشف عن القارمة
 
 # ======================= PAGE CONFIG =======================
 st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
@@ -546,6 +547,90 @@ LABELS_AR = [
 ]
 
 
+# ====== كشف القارمة بالألوان (أزرق + أحمر) ======
+def detect_sign_region(img: Image.Image) -> Image.Image:
+    """
+    Try to detect traffic sign anywhere in image using HSV colors + shape filtering.
+    If no contour passes a minimum score threshold, return the original image unchanged.
+    """
+    import cv2
+    rgb = np.array(img)
+    h, w = rgb.shape[:2]
+    img_area = h * w
+
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+
+    # Blue mask
+    lower_blue = np.array([90, 60, 70])
+    upper_blue = np.array([140, 255, 255])
+    mask_blue = cv2.inRange(hsv, lower_blue, upper_blue)
+
+    # Red mask
+    lower_red1 = np.array([0, 100, 80])
+    upper_red1 = np.array([10, 255, 255])
+    lower_red2 = np.array([170, 100, 80])
+    upper_red2 = np.array([180, 255, 255])
+    mask_red1 = cv2.inRange(hsv, lower_red1, upper_red1)
+    mask_red2 = cv2.inRange(hsv, lower_red2, upper_red2)
+    mask_red = cv2.bitwise_or(mask_red1, mask_red2)
+
+    # Combine masks
+    mask = cv2.bitwise_or(mask_blue, mask_red)
+
+    # Morphology
+    kernel = np.ones((5, 5), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
+                                   cv2.CHAIN_APPROX_SIMPLE)
+
+    best_box = None
+    best_score = 0.0
+
+    for c in contours:
+        area = cv2.contourArea(c)
+        if area <= 0:
+            continue
+
+        area_ratio = area / float(img_area)
+        # very small or very big -> ignore
+        if area_ratio < 0.001 or area_ratio > 0.15:
+            continue
+
+        x, y, ww, hh = cv2.boundingRect(c)
+        aspect = ww / float(hh + 1e-6)
+        # roughly square
+        if not (0.7 <= aspect <= 1.4):
+            continue
+
+        peri = cv2.arcLength(c, True)
+        circularity = 4.0 * np.pi * area / (peri * peri + 1e-6)
+        # avoid very elongated / weird shapes
+        if circularity < 0.45:
+            continue
+
+        # score = shape quality * relative area
+        score = circularity * area_ratio
+
+        if score > best_score:
+            best_score = score
+            best_box = (x, y, ww, hh)
+
+    # -------- decision: accept or fallback --------
+    SCORE_THRESHOLD = 0.003  # جرّب تعدلها إذا احتجت
+
+    if best_box is not None and best_score >= SCORE_THRESHOLD:
+        x, y, ww, hh = best_box
+        roi = rgb[y:y + hh, x:x + ww]
+        return Image.fromarray(roi)
+
+    # if score too low -> keep original image (no crop)
+    return img
+
+
+
 def build_backbone_35x35x3():
     inp = Input(shape=(35, 35, 3))
     x = layers.Conv2D(32, 3, activation="relu", padding="same")(inp)
@@ -647,7 +732,7 @@ if page == "Admin page" and is_admin:
     admin_page()
     st.stop()
 
-# ---------------- Sidebar (Settings + logout + input source) ----------------
+# ---------------- Sidebar (Settings + input source + logout) ----------------
 st.sidebar.header("Settings")
 threshold = st.sidebar.slider("Threshold", 0.0, 1.0, 0.5, 0.01)
 tts_lang = st.sidebar.selectbox("Spoken language", ["ar", "en"], index=0)
@@ -695,16 +780,6 @@ st.markdown(
     display: flex;
     flex-direction: column;
 }
-</style>
-""",
-    unsafe_allow_html=True,
-)
-
-st.title("Traffic Sign 🚦")
-
-st.markdown(
-    """
-<style>
 [data-testid="stFileUploader"] [data-testid="stUploadedFile"] {
     display: none !important;
 }
@@ -713,6 +788,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+st.title("Traffic Sign 🚦")
+
 input_bytes = None
 input_hash = None
 input_filename = None
@@ -720,6 +797,7 @@ input_filename = None
 st.markdown('<div class="equal-row">', unsafe_allow_html=True)
 left, right = st.columns([1, 1], gap="large")
 
+# ---- LEFT: input image (upload / camera) ----
 with left:
     st.markdown("<h2 style='margin-top:0;'>The image</h2>", unsafe_allow_html=True)
 
@@ -754,6 +832,7 @@ with left:
             st.error(f"Unable to read the image: {e}")
             input_bytes = None
 
+# ---- RIGHT: prediction ----
 with right:
     st.markdown("<h2 style='margin-top:0;'>Result</h2>", unsafe_allow_html=True)
 
@@ -770,8 +849,25 @@ with right:
         st.session_state["last_input_hash"] = input_hash
 
     try:
+        # 1) original image
         image = load_image_from_bytes(input_bytes)
-        x = preprocess(image, size)
+
+        # 2) detect sign region
+        detected_img = detect_sign_region(image)
+
+        # عرض صورة القارمة المقصوصة
+        # عنوان فوق صورة الديتكت
+        st.markdown(
+        "<div style='font-size:16px; font-weight:600; margin-bottom:6px;'>Detected sign region</div>",
+        unsafe_allow_html=True,
+        )
+
+# صورة القارمة المقصوصة
+        st.image(detected_img, width=200)
+
+        # 3) preprocess detected region
+        x = preprocess(detected_img, size)
+
         with st.spinner("Predicting…"):
             preds = model.predict(x, verbose=0)
 

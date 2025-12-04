@@ -16,7 +16,7 @@ from gtts import gTTS
 import streamlit.components.v1 as components
 import pandas as pd
 import mysql.connector
-import cv2  # <<< للكشف عن القارمة
+import cv2  # traffic sign detection
 
 # ======================= PAGE CONFIG =======================
 st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
@@ -33,15 +33,14 @@ if not cookies.ready():
 DB_CONFIG = {
     "host": "localhost",
     "user": "root",
-    "password": "",
+    "password": "",  # change according to your MySQL setup
     "database": "vision_maroor",
 }
 
 
-@st.cache_resource(show_spinner=False)
 def get_db_connection():
-    conn = mysql.connector.connect(**DB_CONFIG)
-    return conn
+    # fresh connection each time
+    return mysql.connector.connect(**DB_CONFIG)
 
 
 # ---------------- App background style ----------------
@@ -96,43 +95,57 @@ for key in ["user_id", "email", "position", "name"]:
 # ======================= DB HELPERS =======================
 def get_user_by_email(email: str):
     conn = get_db_connection()
-    cur = conn.cursor(dictionary=True)
-    cur.execute(
-        "SELECT user_id, `Name` AS name, email, password, position, created_at "
-        "FROM users WHERE email = %s",
-        (email,),
-    )
-    row = cur.fetchone()
-    cur.close()
-    return row
+    try:
+        cur = conn.cursor(dictionary=True)
+        cur.execute(
+            "SELECT user_id, `Name` AS name, email, password, position, created_at "
+            "FROM users WHERE email = %s",
+            (email,),
+        )
+        row = cur.fetchone()
+        cur.close()
+        return row
+    finally:
+        conn.close()
 
 
 def create_user(name: str, email: str, password: str, position: str = "User"):
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT INTO users (`Name`, password, email, position, created_at)
-        VALUES (%s, %s, %s, %s, %s)
-        """,
-        (name, password, email, position, datetime.utcnow().isoformat()),
-    )
-    conn.commit()
-    cur.close()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO users (`Name`, password, email, position, created_at)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (name, password, email, position, datetime.utcnow().isoformat()),
+        )
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
 
 
 def insert_login(user_id: int, email: str):
+    """
+    login table is assumed to contain:
+      login_id (PK), user_id (FK), login_time (TIMESTAMP DEFAULT CURRENT_TIMESTAMP)
+    We only insert user_id and leave login_time to DEFAULT.
+    """
     conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT INTO login (email, login_time, user_id)
-        VALUES (%s, %s, %s)
-        """,
-        (email, datetime.utcnow().isoformat(), user_id),
-    )
-    conn.commit()
-    cur.close()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO login (user_id)
+            VALUES (%s)
+            """,
+            (user_id,),
+        )
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
 
 
 def save_prediction_to_db(file_name: str, class_en: str):
@@ -142,70 +155,88 @@ def save_prediction_to_db(file_name: str, class_en: str):
         return
 
     conn = get_db_connection()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    cur.execute(
-        """
-        INSERT INTO image_path (image_path, timestamp, user_id)
-        VALUES (%s, %s, %s)
-        """,
-        (file_name, datetime.utcnow().isoformat(), user_id),
-    )
-    image_id = cur.lastrowid
-
-    cur.execute(
-        "SELECT total_images FROM image_class WHERE class_name = %s",
-        (class_en,),
-    )
-    row = cur.fetchone()
-
-    if row:
         cur.execute(
             """
-            UPDATE image_class
-            SET total_images = total_images + 1,
-                image_id = %s,
-                image_path = %s
-            WHERE class_name = %s
+            INSERT INTO image_path (image_path, timestamp, user_id)
+            VALUES (%s, %s, %s)
             """,
-            (image_id, file_name, class_en),
+            (file_name, datetime.utcnow().isoformat(), user_id),
         )
-    else:
-        cur.execute(
-            """
-            INSERT INTO image_class (class_name, total_images, image_id, image_path)
-            VALUES (%s, 1, %s, %s)
-            """,
-            (class_en, image_id, file_name),
-        )
+        image_id = cur.lastrowid
 
-    conn.commit()
-    cur.close()
+        cur.execute(
+            "SELECT total_images FROM image_class WHERE class_name = %s",
+            (class_en,),
+        )
+        row = cur.fetchone()
+
+        if row:
+            cur.execute(
+                """
+                UPDATE image_class
+                SET total_images = total_images + 1,
+                    image_id = %s,
+                    image_path = %s
+                WHERE class_name = %s
+                """,
+                (image_id, file_name, class_en),
+            )
+        else:
+            cur.execute(
+                """
+                INSERT INTO image_class (class_name, total_images, image_id, image_path)
+                VALUES (%s, 1, %s, %s)
+                """,
+                (class_en, image_id, file_name),
+            )
+
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
 
 
 @st.cache_data(ttl=10)
 def fetch_users_from_db():
     conn = get_db_connection()
-    df = pd.read_sql(
-        "SELECT user_id, `Name` AS name, email, password, position, created_at FROM users",
-        conn,
-    )
-    return df
+    try:
+        df = pd.read_sql(
+            "SELECT user_id, `Name` AS name, email, password, position, created_at FROM users",
+            conn,
+        )
+        return df
+    finally:
+        conn.close()
 
 
 @st.cache_data(ttl=10)
 def fetch_logins_from_db():
+    """
+    Read login records with email using a JOIN with users
+    """
     conn = get_db_connection()
-    df = pd.read_sql(
-        """
-        SELECT login_id, email, login_time, user_id
-        FROM login
-        ORDER BY login_time DESC
-        LIMIT 50
-        """,
-        conn,
-    )
-    return df
+    try:
+        df = pd.read_sql(
+            """
+            SELECT
+                l.login_id,
+                u.email,
+                l.login_time,
+                l.user_id
+            FROM login AS l
+            LEFT JOIN users AS u
+                ON u.user_id = l.user_id
+            ORDER BY l.login_time DESC
+            LIMIT 50
+            """,
+            conn,
+        )
+        return df
+    finally:
+        conn.close()
 
 
 # ======================= LOGIN PAGE =======================
@@ -391,6 +422,7 @@ def admin_page():
                         st.error(f"Error updating users: {e}")
                     finally:
                         cur.close()
+                        conn.close()
             else:
                 st.info("No users found in DB.")
         except Exception as e:
@@ -547,13 +579,12 @@ LABELS_AR = [
 ]
 
 
-# ====== كشف القارمة بالألوان (أزرق + أحمر) ======
+# ====== Traffic sign detection (blue + red) ======
 def detect_sign_region(img: Image.Image) -> Image.Image:
     """
-    Try to detect traffic sign anywhere in image using HSV colors + shape filtering.
-    If no contour passes a minimum score threshold, return the original image unchanged.
+    Detect a traffic sign region in the image using HSV color masks and basic shape filtering.
+    If no strong candidate is found, return the original image.
     """
-    import cv2
     rgb = np.array(img)
     h, w = rgb.shape[:2]
     img_area = h * w
@@ -583,8 +614,9 @@ def detect_sign_region(img: Image.Image) -> Image.Image:
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
 
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
-                                   cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(
+        mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
 
     best_box = None
     best_score = 0.0
@@ -595,40 +627,33 @@ def detect_sign_region(img: Image.Image) -> Image.Image:
             continue
 
         area_ratio = area / float(img_area)
-        # very small or very big -> ignore
         if area_ratio < 0.001 or area_ratio > 0.15:
             continue
 
         x, y, ww, hh = cv2.boundingRect(c)
         aspect = ww / float(hh + 1e-6)
-        # roughly square
         if not (0.7 <= aspect <= 1.4):
             continue
 
         peri = cv2.arcLength(c, True)
         circularity = 4.0 * np.pi * area / (peri * peri + 1e-6)
-        # avoid very elongated / weird shapes
         if circularity < 0.45:
             continue
 
-        # score = shape quality * relative area
         score = circularity * area_ratio
 
         if score > best_score:
             best_score = score
             best_box = (x, y, ww, hh)
 
-    # -------- decision: accept or fallback --------
-    SCORE_THRESHOLD = 0.003  # جرّب تعدلها إذا احتجت
+    SCORE_THRESHOLD = 0.003
 
     if best_box is not None and best_score >= SCORE_THRESHOLD:
         x, y, ww, hh = best_box
-        roi = rgb[y:y + hh, x:x + ww]
+        roi = rgb[y: y + hh, x: x + ww]
         return Image.fromarray(roi)
 
-    # if score too low -> keep original image (no crop)
     return img
-
 
 
 def build_backbone_35x35x3():
@@ -666,7 +691,7 @@ def load_full_or_wrap_head(model_path: Path):
 
 def load_image_from_bytes(b: bytes) -> Image.Image:
     if not b:
-        raise ValueError("The file is not valid")
+        raise ValueError("The file is not a valid image")
     return Image.open(BytesIO(b)).convert("RGB")
 
 
@@ -710,6 +735,7 @@ def play_autoplay(mp3_bytes: bytes, token: str):
 
 # ======================= ROUTING (LOGIN / REGISTER / MAIN) =======================
 if st.session_state["register_mode"] and not st.session_state["logged_in"]:
+
     register_page()
     st.stop()
 
@@ -720,6 +746,15 @@ if not st.session_state["logged_in"]:
 current_name = st.session_state.get("name") or "Unknown"
 current_position = st.session_state.get("position") or ""
 is_admin = str(current_position).lower() == "admin"
+
+# ===== شعار اليرموك فوق Welcome بدون حذف أي كود =====
+try:
+    logo_path = Path(__file__).resolve().parent / "yarmouk_logo.png"  # اسم ملف الشعار
+    st.sidebar.image(str(logo_path), width=70, output_format="PNG")
+
+except Exception:
+    pass
+# ===== نهاية إضافة الشعار =====
 
 st.sidebar.write(f"Welcome {current_name} !")
 
@@ -734,9 +769,9 @@ if page == "Admin page" and is_admin:
 
 # ---------------- Sidebar (Settings + input source + logout) ----------------
 st.sidebar.header("Settings")
-threshold = st.sidebar.slider("Threshold", 0.0, 1.0, 0.5, 0.01)
+threshold = st.sidebar.slider("Prediction threshold", 0.0, 1.0, 0.5, 0.01)
 tts_lang = st.sidebar.selectbox("Spoken language", ["ar", "en"], index=0)
-tts_slow = st.sidebar.toggle("Slow speed", value=False)
+tts_slow = st.sidebar.toggle("TTS slow speed", value=False)
 auto_speak = st.sidebar.checkbox("Auto speech", value=True)
 
 st.sidebar.markdown("---")
@@ -767,7 +802,7 @@ if st.sidebar.button("Log out"):
 # Load model
 try:
     model, size = load_full_or_wrap_head(MODEL_PATH)
-    st.sidebar.success("The model has been loaded")
+    st.sidebar.success("Model loaded successfully")
 except Exception as e:
     st.sidebar.error(f"Model loading failed: {e}")
     st.stop()
@@ -788,7 +823,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("Traffic Sign 🚦")
+st.title("Traffic Sign Classification 🚦")
 
 input_bytes = None
 input_hash = None
@@ -799,13 +834,23 @@ left, right = st.columns([1, 1], gap="large")
 
 # ---- LEFT: input image (upload / camera) ----
 with left:
-    st.markdown("<h2 style='margin-top:0;'>The image</h2>", unsafe_allow_html=True)
+    st.markdown("<h2 style='margin-top:0;'>Input image</h2>", unsafe_allow_html=True)
 
     if input_mode == "Upload image":
         file = st.file_uploader(
-            "Upload the image (PNG/JPG/WEBP/HEIC...)",
+            "Upload an image (PNG/JPG/WEBP/HEIC...)",
             key="uploader",
-            type=["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "heic", "heif"],
+            type=[
+                "png",
+                "jpg",
+                "jpeg",
+                "bmp",
+                "webp",
+                "tif",
+                "tiff",
+                "heic",
+                "heif",
+            ],
         )
         if file is not None:
             st.write(f"**Image name:** {file.name}")
@@ -826,7 +871,7 @@ with left:
                 width=300,
             )
             st.caption(
-                f"{input_filename} | {len(input_bytes)} bytes | RGB (from {input_mode})"
+                f"{input_filename} | {len(input_bytes)} bytes | RGB ({input_mode})"
             )
         except Exception as e:
             st.error(f"Unable to read the image: {e}")
@@ -838,9 +883,9 @@ with right:
 
     if not input_bytes:
         if input_mode == "Upload image":
-            st.info("Upload an image to display the prediction.")
+            st.info("Upload an image to see the prediction.")
         else:
-            st.info("Capture an image from the camera to display the prediction.")
+            st.info("Capture an image from the camera to see the prediction.")
         st.markdown("</div>", unsafe_allow_html=True)
         st.stop()
 
@@ -855,20 +900,16 @@ with right:
         # 2) detect sign region
         detected_img = detect_sign_region(image)
 
-        # عرض صورة القارمة المقصوصة
-        # عنوان فوق صورة الديتكت
         st.markdown(
-        "<div style='font-size:16px; font-weight:600; margin-bottom:6px;'>Detected sign region</div>",
-        unsafe_allow_html=True,
+            "<div style='font-size:16px; font-weight:600; margin-bottom:6px;'>Detected sign region</div>",
+            unsafe_allow_html=True,
         )
-
-# صورة القارمة المقصوصة
         st.image(detected_img, width=200)
 
         # 3) preprocess detected region
         x = preprocess(detected_img, size)
 
-        with st.spinner("Predicting…"):
+        with st.spinner("Predicting..."):
             preds = model.predict(x, verbose=0)
 
         if is_binary_output(preds):
@@ -882,7 +923,7 @@ with right:
         class_ar = LABELS_AR[idx] if idx < len(LABELS_AR) else f"فئة_{idx}"
 
         st.success(
-            f" **Classification** 🚦\n\n"
+            f"**Prediction** 🚦\n\n"
             f"**Arabic:** {class_ar}\n\n"
             f"**English:** {class_en}"
         )
@@ -899,14 +940,14 @@ with right:
                 mp3 = tts_bytes(speak_text, lang=tts_lang, slow=tts_slow)
                 play_autoplay(mp3, token=str(uuid.uuid4()))
             except Exception as e:
-                st.warning(f"Unable to generate audio: {e}")
+                st.warning(f"TTS error: {e}")
 
-        if st.button("🔊 Voice output"):
+        if st.button("🔊 Play voice"):
             try:
                 mp3 = tts_bytes(speak_text, lang=tts_lang, slow=tts_slow)
                 play_autoplay(mp3, token=str(uuid.uuid4()))
             except Exception as e:
-                st.warning(f"Audio generation error: {e}")
+                st.warning(f"TTS error: {e}")
 
     except UnidentifiedImageError:
         st.error("The file is not a supported image.")

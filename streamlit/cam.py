@@ -3,10 +3,9 @@ import numpy as np
 from tensorflow.keras.models import load_model
 from PIL import Image
 import hashlib
-import uuid
 
 # ================== Load Model ==================
-MODEL_PATH = "traffic35_1.keras"  # Update if your path is different
+MODEL_PATH = "traffic35_1.keras"
 model = load_model(MODEL_PATH)
 
 # ================== Labels ==================
@@ -30,53 +29,84 @@ labels = [
 
 INPUT_SIZE = 35
 
-# ================== Preprocess Frame ==================
-def preprocess_frame(frame_bgr):
-    frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-    img = Image.fromarray(frame_rgb)
+# ================== Detect Sign Region ==================
+def detect_sign(frame_bgr):
+    hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
+
+    # Red mask
+    lower_red1 = np.array([0, 70, 50])
+    upper_red1 = np.array([10, 255, 255])
+    lower_red2 = np.array([170, 70, 50])
+    upper_red2 = np.array([180, 255, 255])
+    mask1 = cv2.inRange(hsv, lower_red1, upper_red1)
+    mask2 = cv2.inRange(hsv, lower_red2, upper_red2)
+    red_mask = cv2.bitwise_or(mask1, mask2)
+
+    # Blue mask
+    lower_blue = np.array([90, 70, 50])
+    upper_blue = np.array([140, 255, 255])
+    blue_mask = cv2.inRange(hsv, lower_blue, upper_blue)
+
+    # Combine masks
+    mask = cv2.bitwise_or(red_mask, blue_mask)
+
+    # Morphology
+    kernel = np.ones((5,5), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    best = None
+    best_area = 0
+
+    for c in contours:
+        x, y, w, h = cv2.boundingRect(c)
+        area = w * h
+        if area > best_area and area > 20000:   # threshold
+            best = (x, y, w, h)
+            best_area = area
+
+    return best  # None = no sign
+
+# ================== Preprocess for Model ==================
+def preprocess_crop(crop):
+    crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+    img = Image.fromarray(crop)
     img = img.resize((INPUT_SIZE, INPUT_SIZE))
     arr = np.asarray(img, dtype=np.float32) / 255.0
     return arr[None, ...]
 
-# ================== Camera Loop ==================
+# ================== Camera ==================
 cap = cv2.VideoCapture(0)
-if not cap.isOpened():
-    print("Camera not accessible.")
-    exit()
-
-file_hash = None
 
 while True:
     ret, frame = cap.read()
     if not ret:
         break
 
-    # Make it behave like a mirror (horizontal flip)
     frame = cv2.flip(frame, 1)
 
-    # Hash to detect changes if needed
-    new_hash = hashlib.md5(frame).hexdigest()
-    if file_hash != new_hash:
-        file_hash = new_hash
+    # 1) Detect sign
+    box = detect_sign(frame)
 
-    x = preprocess_frame(frame)
-    prediction = model.predict(x, verbose=0)
-    idx = int(np.argmax(prediction, axis=1)[0])
+    if box is None:
+        cv2.putText(frame, "No sign detected", (20, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0,0,255), 2)
+    else:
+        x, y, w, h = box
+        cv2.rectangle(frame, (x,y), (x+w, y+h), (0,255,0), 2)
 
-    predicted_class_name = labels[idx] if idx < len(labels) else f"class_{idx}"
+        crop = frame[y:y+h, x:x+w]
+        x_in = preprocess_crop(crop)
 
-    cv2.putText(
-        frame,
-        f"Prediction: {predicted_class_name}",
-        (10, 30),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.7,
-        (0, 255, 0),
-        2,
-        cv2.LINE_AA,
-    )
+        prediction = model.predict(x_in, verbose=0)
+        idx = int(np.argmax(prediction[0]))
+        name = labels[idx]
 
-    cv2.imshow("Traffic Sign Recognition", frame)
+        cv2.putText(frame, f"{name}", (x, y-10),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0,255,0), 2)
+
+    cv2.imshow("Live Sign Detection", frame)
 
     if cv2.waitKey(1) & 0xFF == ord("q"):
         break

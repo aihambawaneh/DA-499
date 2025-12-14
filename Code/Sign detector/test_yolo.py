@@ -6,7 +6,7 @@ def main():
     metrics = model.val(
         data="/home/abood_nawasreh/Documents/DA-499/Code/Sign detector/data.yaml",
         split="test",
-        workers=0   # VERY IMPORTANT on Fedora
+        workers=0
     )
 
     print(metrics)

@@ -2,13 +2,42 @@ import cv2
 import numpy as np
 import os
 
-CLASSES = [i for i in range(0,46) if i not in [17, 22, 14, 43, 44, 13, 45]]
+CLASSES = [i for i in range(0, 46) if i not in [17, 22, 14, 43, 44, 13, 45]]
 
 TRIANGLE = [11, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 43]
-CIRCLE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 44, 45]
+CIRCLE = [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    15,
+    16,
+    17,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    44,
+    45,
+]
 ROTATED_TRIANGLE = [13]
 DIAMOND = [12]
 STOP = [14]
+
 
 class SyntheticImageGenerator:
     def __init__(self, full_image, full_bbox):
@@ -22,7 +51,9 @@ class SyntheticImageGenerator:
         # n: Normalized
         # o: Original
         # b: Box
-        class_label, n_x_center, n_y_center, n_b_width, n_b_height = self.__full_bbox_normalized
+        class_label, n_x_center, n_y_center, n_b_width, n_b_height = (
+            self.__full_bbox_normalized
+        )
         image_height, image_width, _ = self.__full_image.shape
 
         o_x_center = n_x_center * image_width
@@ -48,7 +79,9 @@ class SyntheticImageGenerator:
         _, x1, y1, x2, y2 = self.__full_bbox
         new_height = y2 - y1
         new_width = x2 - x1
-        return cv2.resize(cropped_image.copy(), (new_width, new_height), interpolation=cv2.INTER_AREA)
+        return cv2.resize(
+            cropped_image.copy(), (new_width, new_height), interpolation=cv2.INTER_AREA
+        )
 
     # def paste(self, cropped_image):
     #     """Paste the cropped image over the full image"""
@@ -56,7 +89,6 @@ class SyntheticImageGenerator:
     #     synthetic_image = self.__full_image.copy()
     #     synthetic_image[top_left_y:bottom_right_y, top_left_x:bottom_right_x] = cropped_image
     #     return synthetic_image
-
 
     def paste(self, sign_bgr):
         cls, x1, y1, x2, y2 = self.__full_bbox
@@ -78,7 +110,7 @@ class SyntheticImageGenerator:
         # ------------------------------------------------------------
         # 2) IMPROVED Lighting & Atmospheric Match
         # ------------------------------------------------------------
-        
+
         # Calculate average BGR color of the background region
         bg_avg_color = np.mean(roi, axis=(0, 1))
         # Calculate overall brightness estimate from that color
@@ -96,7 +128,7 @@ class SyntheticImageGenerator:
             ratio = bg_mean_brightness / sign_mean_brightness
             if ratio < 1:
                 ratio = np.sqrt(ratio)
-                ratio = max(ratio, 0.5) # Clamp minimum darkness
+                ratio = max(ratio, 0.5)  # Clamp minimum darkness
             # Apply brightness scaling
             sign = sign * ratio
             sign = np.clip(sign, 0, 255)
@@ -104,7 +136,7 @@ class SyntheticImageGenerator:
         # --- Stage B: Atmospheric Haze Blend (NEW FIX for pale scenes) ---
         # Pale/hazy backgrounds wash out colors. We simulate this by blending
         # the sign slightly towards the average color of the background.
-        
+
         # Create a solid image filled with the average background color
         solid_bg_color_img = np.ones_like(sign) * bg_avg_color
 
@@ -116,7 +148,9 @@ class SyntheticImageGenerator:
 
         # Perform weighted blending: (sign * 0.80) + (bg_color * 0.20)
         # This desaturates the sign and lowers contrast to match the scene.
-        sign = cv2.addWeighted(sign, 1.0 - haze_factor, solid_bg_color_img, haze_factor, 0)
+        sign = cv2.addWeighted(
+            sign, 1.0 - haze_factor, solid_bg_color_img, haze_factor, 0
+        )
 
         # Ensure valid range after blending
         sign = np.clip(sign, 0, 255)
@@ -126,7 +160,7 @@ class SyntheticImageGenerator:
         # ------------------------------------------------------------
         blended = roi * (1 - mask_3) + sign * mask_3
         synth[y1:y2, x1:x2] = np.clip(blended, 0, 255).astype(np.uint8)
-        
+
         return synth
 
 
@@ -146,36 +180,40 @@ def read_bbox(bbox_path, returned_dtype="float", class_label=None):
             bbox = " ".join(bbox)
     return bbox
 
+
 def generate(data_split, images_number):
     """"""
-    image_save_path = f"{os.path.dirname(
+    image_save_path = f"{
         os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        )
+    }/Synthetic images/images/{data_split}"
+    bbox_save_path = f"{
         os.path.dirname(
-        os.path.dirname(
-        os.path.abspath(__file__)))))}/Synthetic images/images/{data_split}"
-    bbox_save_path = f"{os.path.dirname(
-        os.path.dirname(
-        os.path.dirname(
-        os.path.dirname(
-        os.path.abspath(__file__)))))}/Synthetic images/labels/{data_split}"
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        )
+    }/Synthetic images/labels/{data_split}"
     for class_label in CLASSES:
-        cropped_image_path = f"{os.path.dirname(
-            os.path.dirname(
-            os.path.dirname(
-            os.path.abspath(__file__))))}/Data/data whitout augmentation/Meta/{class_label}.png"
+        cropped_image_path = f"{
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        }/Data/data whitout augmentation/Meta/{class_label}.png"
         cropped_image = cv2.imread(cropped_image_path)
         cropped_image = cv2.cvtColor(cropped_image, cv2.COLOR_BGR2RGB)
         for i in range(images_number):
-            full_images_path = f"{os.path.dirname(
+            full_images_path = f"{
                 os.path.dirname(
+                    os.path.dirname(
+                        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                    )
+                )
+            }/Jordanian dataset/images/{data_split}"
+            full_bbox_path = f"{
                 os.path.dirname(
-                os.path.dirname(
-                os.path.abspath(__file__)))))}/Jordanian dataset/images/{data_split}"
-            full_bbox_path = f"{os.path.dirname(
-                os.path.dirname(
-                os.path.dirname(
-                os.path.dirname(
-                os.path.abspath(__file__)))))}/Jordanian dataset/labels/{data_split}"
+                    os.path.dirname(
+                        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                    )
+                )
+            }/Jordanian dataset/labels/{data_split}"
             full_images_list = os.listdir(full_images_path)
             full_bbox_list = os.listdir(full_bbox_path)
 
@@ -185,7 +223,9 @@ def generate(data_split, images_number):
             # print(f"{full_bbox_list[random_index]= }")
             # A()
 
-            full_image = cv2.imread(f"{full_images_path}/{full_images_list[random_index]}")
+            full_image = cv2.imread(
+                f"{full_images_path}/{full_images_list[random_index]}"
+            )
             full_bbox = read_bbox(f"{full_bbox_path}/{full_bbox_list[random_index]}")
             if (full_bbox == True) or (class_label in ROTATED_TRIANGLE):
                 continue
@@ -200,12 +240,21 @@ def generate(data_split, images_number):
             # plt.show()
             # break
             new_image = cv2.cvtColor(new_image, cv2.COLOR_RGB2BGR)
-            cv2.imwrite(image_save_path + f"/synthatic_{class_label}_{i}.png", new_image)
-            with open(bbox_save_path + f"/synthatic_{class_label}_{i}.txt", "w") as file:
-                new_bbox = read_bbox(f"{full_bbox_path}/{full_bbox_list[random_index]}", "str", class_label)
+            cv2.imwrite(
+                image_save_path + f"/synthatic_{class_label}_{i}.png", new_image
+            )
+            with open(
+                bbox_save_path + f"/synthatic_{class_label}_{i}.txt", "w"
+            ) as file:
+                new_bbox = read_bbox(
+                    f"{full_bbox_path}/{full_bbox_list[random_index]}",
+                    "str",
+                    class_label,
+                )
                 print(new_bbox)
                 A()
                 file.writelines(new_bbox)
+
 
 def A():
     print("=" * 136)
@@ -218,4 +267,3 @@ A()
 # generate("train", 900)
 generate("val", 180)
 generate("test", 100)
-

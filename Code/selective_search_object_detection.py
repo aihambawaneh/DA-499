@@ -11,7 +11,7 @@ INPUT_SIZE = (35, 35)
 image_path = f"{os.path.dirname(os.path.abspath(__file__))}/test2.png"
 test_image = cv2.imread(image_path)
 
-model_path = f"{os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}/model/traffic35.keras"
+model_path = f"{os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}/Trained models/traffic35_1.keras"
 CNN_model = tf.keras.models.load_model(model_path)
 
 
@@ -110,6 +110,7 @@ class SignDetection:
                 (0, 255, 0),
                 1,
             )
+        cv2.imwrite("result.png", self.__image)
         cv2.imshow("Detections", self.__image)
         cv2.waitKey(0)
         cv2.destroyAllWindows()
@@ -123,6 +124,6 @@ A()
 
 test = SignDetection(test_image)
 rectangles_array = test.roi_generator()
-detections = test.detect(rectangles_array, 0.95)
-final_boxes = test.non_maximum_suppression(detections, 0.3)
+detections = test.detect(rectangles_array)
+final_boxes = test.non_maximum_suppression(detections, 0.2)
 test.show(final_boxes)

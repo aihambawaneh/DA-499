@@ -19,16 +19,15 @@ def convert_class_label(labels_path):
             with open(path, "w") as file:
                 file.writelines(new_lines)
 
+
 def A():
     print("=" * 136)
+
+
 A()
 
-labels_path = f"{os.path.dirname(
-    os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__))
-    ))}/Data/Jordanian dataset/labels/"
+labels_path = f"{
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+}/Data/Jordanian dataset/labels/"
 
 convert_class_label(labels_path)
-
-
-

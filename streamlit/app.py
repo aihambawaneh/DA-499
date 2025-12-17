@@ -614,9 +614,7 @@ def detect_sign_region(img: Image.Image) -> Image.Image:
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
 
-    contours, _ = cv2.findContours(
-        mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-    )
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     best_box = None
     best_score = 0.0
@@ -650,7 +648,7 @@ def detect_sign_region(img: Image.Image) -> Image.Image:
 
     if best_box is not None and best_score >= SCORE_THRESHOLD:
         x, y, ww, hh = best_box
-        roi = rgb[y: y + hh, x: x + ww]
+        roi = rgb[y : y + hh, x : x + ww]
         return Image.fromarray(roi)
 
     return img
@@ -735,7 +733,6 @@ def play_autoplay(mp3_bytes: bytes, token: str):
 
 # ======================= ROUTING (LOGIN / REGISTER / MAIN) =======================
 if st.session_state["register_mode"] and not st.session_state["logged_in"]:
-
     register_page()
     st.stop()
 
@@ -923,9 +920,7 @@ with right:
         class_ar = LABELS_AR[idx] if idx < len(LABELS_AR) else f"فئة_{idx}"
 
         st.success(
-            f"**Prediction** 🚦\n\n"
-            f"**Arabic:** {class_ar}\n\n"
-            f"**English:** {class_en}"
+            f"**Prediction** 🚦\n\n**Arabic:** {class_ar}\n\n**English:** {class_en}"
         )
 
         try:

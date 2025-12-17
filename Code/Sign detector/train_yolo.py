@@ -7,5 +7,5 @@ model.train(
     epochs=50,
     imgsz=512,
     device=0,
-    batch=2
+    batch=2,
 )

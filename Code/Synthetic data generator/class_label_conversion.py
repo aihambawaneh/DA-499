@@ -1,8 +1,12 @@
 import os
 
+
 def A():
     print("=" * 136)
+
+
 A()
+
 
 def change_label_value(line, last_line):
     line = line.split()
@@ -25,6 +29,7 @@ def change_label_value(line, last_line):
         line += "\n"
     return line
 
+
 def convert_class_label(labels_path):
     for folder in ["train", "test", "val"]:
         bbox_files = os.listdir(labels_path + folder)
@@ -32,17 +37,17 @@ def convert_class_label(labels_path):
             file_path = labels_path + folder + f"/{txt_file}"
             with open(file_path, "r") as file:
                 content = file.readlines()
-            for i,line in enumerate(content):
+            for i, line in enumerate(content):
                 line = change_label_value(line, line == content[-1])
                 content[i] = line
             with open(file_path, "w") as file:
                 file.writelines(content)
 
-labels_path = f"{os.path.dirname(
+
+labels_path = f"{
     os.path.dirname(
-    os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__))
-    )))}/Jordanian dataset/labels/"
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    )
+}/Jordanian dataset/labels/"
 
 # convert_class_label(labels_path)
-

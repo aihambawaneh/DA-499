@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+
 def detect_sign_region(pil_img: Image.Image) -> Image.Image:
     """
     Detect a traffic sign region using blue + red + yellow color in HSV.
@@ -70,7 +71,7 @@ def detect_sign_region(pil_img: Image.Image) -> Image.Image:
 
     if best_box is not None:
         x, y, ww, hh = best_box
-        roi = rgb[y:y+hh, x:x+ww]
+        roi = rgb[y : y + hh, x : x + ww]
         return Image.fromarray(roi)
 
     return pil_img

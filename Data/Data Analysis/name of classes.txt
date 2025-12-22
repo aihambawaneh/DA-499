@@ -45,5 +45,3 @@
 44 . Class : Dont stop
 45 . Class : right or lift
 
-the class 43,44,45,13 and 14 must be resize
-

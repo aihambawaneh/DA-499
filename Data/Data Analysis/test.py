@@ -12,5 +12,3 @@ with open("results.txt", "w") as file:
             file.write(line)
         except IndexError:
             continue
-
-

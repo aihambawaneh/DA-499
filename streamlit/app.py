@@ -874,6 +874,8 @@ with left:
             st.error(f"Unable to read the image: {e}")
             input_bytes = None
 
+CONFIDENCE_MIN = 0.65  # 0.5 = 50% | 0.6 = 60%
+
 # ---- RIGHT: prediction ----
 with right:
     st.markdown("<h2 style='margin-top:0;'>Result</h2>", unsafe_allow_html=True)
@@ -912,15 +914,24 @@ with right:
         if is_binary_output(preds):
             p = float(np.ravel(preds)[0])
             idx = 1 if p >= threshold else 0
+            confidence = p if idx == 1 else 1 - p
         else:
             probs = np.squeeze(preds, axis=0)
             idx = int(np.argmax(probs))
+            confidence = float(probs[idx])
 
+        if confidence < CONFIDENCE_MIN:
+            st.warning(
+                "🚫 **No traffic sign detected**\n\n"
+                "The image does not contain a clear traffic sign."
+            )
+            st.stop()
         class_en = LABELS_EN[idx] if idx < len(LABELS_EN) else f"class_{idx}"
         class_ar = LABELS_AR[idx] if idx < len(LABELS_AR) else f"فئة_{idx}"
+        confidence_pct = confidence * 100
 
         st.success(
-            f"**Prediction** 🚦\n\n**Arabic:** {class_ar}\n\n**English:** {class_en}"
+            f"**Prediction** 🚦\n\n**Arabic:** {class_ar}\n\n**English:** {class_en}\n\n **Confidence:** {confidence_pct:.2f} %"
         )
 
         try:

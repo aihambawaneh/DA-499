@@ -18,6 +18,7 @@ import pandas as pd
 import mysql.connector
 import cv2  # traffic sign detection
 
+
 # ======================= PAGE CONFIG =======================
 st.set_page_config(page_title="Vision Maroor", page_icon="🚦", layout="wide")
 
@@ -44,6 +45,7 @@ def get_db_connection():
 
 
 # ---------------- App background style ----------------
+
 st.markdown(
     """
 <style>
@@ -204,7 +206,7 @@ def fetch_users_from_db():
     conn = get_db_connection()
     try:
         df = pd.read_sql(
-            "SELECT user_id, `Name` AS name, email, password, position, created_at FROM users",
+            "SELECT user_id, `Name` AS name, email, position, created_at FROM users",
             conn,
         )
         return df
@@ -398,7 +400,7 @@ def admin_page():
                 edited_df = st.data_editor(
                     users_df,
                     num_rows="dynamic",
-                    disabled=["user_id", "email", "password", "created_at"],
+                    disabled=["user_id", "email", "created_at"],
                     key="users_editor",
                 )
 
@@ -771,6 +773,7 @@ tts_lang = st.sidebar.selectbox("Spoken language", ["ar", "en"], index=0)
 tts_slow = st.sidebar.toggle("TTS slow speed", value=False)
 auto_speak = st.sidebar.checkbox("Auto speech", value=True)
 
+
 st.sidebar.markdown("---")
 input_mode = st.sidebar.radio(
     "Input source",
@@ -778,23 +781,46 @@ input_mode = st.sidebar.radio(
     index=0,
     key="input_mode_radio",
 )
-
 st.sidebar.markdown("---")
-if st.sidebar.button("Log out"):
-    st.session_state["logged_in"] = False
-    st.session_state["user_id"] = None
-    st.session_state["email"] = None
-    st.session_state["position"] = None
-    st.session_state["name"] = None
 
-    cookies["logged_in"] = "0"
-    cookies["user_id"] = ""
-    cookies["email"] = ""
-    cookies["position"] = ""
-    cookies["name"] = ""
-    cookies.save()
+col1, col2 = st.sidebar.columns(2)
 
-    st.rerun()
+#  About Us
+with col1:
+    pdf_path = Path(__file__).resolve().parent / "AboutUs.pdf"
+
+    if pdf_path.exists():
+        with open(pdf_path, "rb") as f:
+            pdf_bytes = f.read()
+
+        st.download_button(
+            label="About Us",
+            data=pdf_bytes,
+            file_name="AboutUs.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+    else:
+        st.error("PDF")
+
+#  Log out
+with col2:
+    if st.button("Log out", use_container_width=True):
+        st.session_state["logged_in"] = False
+        st.session_state["user_id"] = None
+        st.session_state["email"] = None
+        st.session_state["position"] = None
+        st.session_state["name"] = None
+
+        cookies["logged_in"] = "0"
+        cookies["user_id"] = ""
+        cookies["email"] = ""
+        cookies["position"] = ""
+        cookies["name"] = ""
+        cookies.save()
+
+        st.rerun()
+
 
 # Load model
 try:
@@ -887,8 +913,9 @@ with right:
             st.info("Capture an image from the camera to see the prediction.")
         st.markdown("</div>", unsafe_allow_html=True)
         st.stop()
-
+    
     changed = st.session_state.get("last_input_hash") != input_hash
+
     if changed:
         st.session_state["last_input_hash"] = input_hash
 
